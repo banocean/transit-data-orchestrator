@@ -73,7 +73,7 @@ pub struct CanonicalStop {
     /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
     /// Relative vertical stacking order (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
-    pub layer: Option<String>,
+    pub layer: Option<i8>,
 }
 
 /// Phase 1 (Mutable) stop registry builder.

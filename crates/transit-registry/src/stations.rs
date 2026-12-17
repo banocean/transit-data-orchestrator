@@ -2,7 +2,40 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::osm_tags::{EntranceType, Wheelchair};
 use crate::{CanonicalStopId, Csr, PlatformId, ShapeGeom, StationId, TransitMode, WayDir};
+
+/// Classification of a pedestrian passage within a station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassageType {
+    /// Station concourse hall (`railway=concourse` / `indoor=concourse`).
+    Concourse,
+    /// Underground pedestrian tunnel or subway passage.
+    UndergroundPassage,
+    /// Pedestrian footbridge / overpass.
+    Overpass,
+    /// Indoor corridor or pedestrian area (`indoor=corridor` / `indoor=area`).
+    IndoorCorridor,
+    /// Multi-level staircase (`highway=steps` with `level=*`).
+    Stairs,
+}
+
+/// Kind of station feature an entrance/exit node is attached to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExitAttachment {
+    /// Dedicated metro/subway entrance node (`railway=subway_entrance`).
+    SubwayEntrance,
+    /// Public transport entrance node (`public_transport=entrance`).
+    PtEntrance,
+    /// Entrance node lying on a station building footprint.
+    StationBuilding,
+    /// Entrance node lying on a station passage/concourse.
+    StationPassage,
+}
 
 /// A station building footprint extracted from OSM (e.g. `building=train_station` or `public_transport=station`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -18,8 +51,8 @@ pub struct StationBuilding {
     pub building_type: String,
     /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
-    /// Wheelchair accessibility status (OSM [`wheelchair`](https://wiki.openstreetmap.org/wiki/Key:wheelchair)).
-    pub wheelchair: Option<String>,
+    /// Wheelchair accessibility status.
+    pub wheelchair: Option<Wheelchair>,
 }
 
 /// An underground passage, footbridge, concourse, or corridor connecting parts of a station.
@@ -28,8 +61,8 @@ pub struct StationBuilding {
 pub struct StationPassage {
     /// Source OpenStreetMap way or relation ID.
     pub osm_id: i64,
-    /// Passage classification (e.g. `"tunnel"`, `"bridge"`, `"corridor"`, `"steps"`).
-    pub passage_type: String,
+    /// Passage classification.
+    pub passage_type: PassageType,
     /// Passage geometry (`LineString` or `Polygon` in `[lon, lat]` coordinates).
     pub geom: ShapeGeom,
     /// Passage name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
@@ -37,7 +70,7 @@ pub struct StationPassage {
     /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
     /// Relative vertical stacking order (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
-    pub layer: Option<String>,
+    pub layer: Option<i8>,
     /// Associated station name, if resolved.
     pub station_name: Option<String>,
 }
@@ -56,16 +89,16 @@ pub struct StationExit {
     pub name: Option<String>,
     /// Exit reference number/letter, e.g. `"1"`, `"A"` (OSM [`ref`](https://wiki.openstreetmap.org/wiki/Key:ref)).
     pub ref_code: Option<String>,
-    /// OSM entrance type, e.g. `"subway_entrance"`, `"main"`, `"yes"` (OSM [`entrance`](https://wiki.openstreetmap.org/wiki/Key:entrance)).
-    pub entrance: String,
+    /// Entrance classification.
+    pub entrance: EntranceType,
     /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
-    /// Wheelchair accessibility status (OSM [`wheelchair`](https://wiki.openstreetmap.org/wiki/Key:wheelchair)).
-    pub wheelchair: Option<String>,
+    /// Wheelchair accessibility status.
+    pub wheelchair: Option<Wheelchair>,
     /// Associated station name, if resolved.
     pub station_name: Option<String>,
-    /// Kind of station feature this exit is attached to (e.g. `"building"`, `"passage"`, `"platform"`).
-    pub attached_to: String,
+    /// Kind of station feature this exit is attached to.
+    pub attached_to: ExitAttachment,
 }
 
 /// A rail/tram track segment passing through a station, linked to its adjacent platforms.

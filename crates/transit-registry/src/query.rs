@@ -146,7 +146,7 @@ impl<'a> QueryApi<'a> {
             osm_name: s.osm_name.clone(),
             modes: s.modes.clone(),
             pt: s.pt,
-            placement: s.placement.clone(),
+            placement: s.placement,
             station_id: s.station_id,
             platform_ids: self.reg.stops.platform_ids(id).to_vec(),
             aliases: self.reg.stops.aliases(id).to_vec(),

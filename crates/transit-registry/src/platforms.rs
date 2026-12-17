@@ -4,6 +4,7 @@ use std::ops::{BitAnd, BitOr, BitOrAssign};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::osm_tags::{Covered, TactilePaving, VerticalLocation, Wheelchair};
 use crate::{CanonicalStopId, Csr, PlatformId, ShapeGeom, StationId};
 
 /// Bitfield of transit modes served by a platform, derived from OSM
@@ -195,21 +196,16 @@ pub struct PlatformTags {
     /// Floor/level indicator; may be a single number or a range/list like `"-1;0"`
     /// (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
-    /// Relative vertical stacking order, typically an integer from `"-5"` to `"5"`
-    /// (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
-    pub layer: Option<String>,
-    /// Vertical placement relative to ground, e.g. `"underground"`, `"surface"`, `"overground"`
-    /// (OSM [`location`](https://wiki.openstreetmap.org/wiki/Key:location)).
-    pub location: Option<String>,
-    /// Whether the platform is sheltered from weather, e.g. `"yes"`, `"no"`, `"partial"`
-    /// (OSM [`covered`](https://wiki.openstreetmap.org/wiki/Key:covered)).
-    pub covered: Option<String>,
-    /// Wheelchair accessibility status, e.g. `"yes"`, `"limited"`, `"no"`
-    /// (OSM [`wheelchair`](https://wiki.openstreetmap.org/wiki/Key:wheelchair)).
-    pub wheelchair: Option<String>,
-    /// Presence of tactile paving for visually impaired passengers, e.g. `"yes"`, `"no"`, `"incorrect"`
-    /// (OSM [`tactile_paving`](https://wiki.openstreetmap.org/wiki/Key:tactile_paving)).
-    pub tactile_paving: Option<String>,
+    /// Relative vertical stacking order (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
+    pub layer: Option<i8>,
+    /// Vertical placement relative to ground.
+    pub location: Option<VerticalLocation>,
+    /// Whether the platform is sheltered from weather.
+    pub covered: Option<Covered>,
+    /// Wheelchair accessibility status.
+    pub wheelchair: Option<Wheelchair>,
+    /// Presence of tactile paving for visually impaired passengers.
+    pub tactile_paving: Option<TactilePaving>,
     /// Physical surface material, e.g. `"asphalt"`, `"paving_stones"`, `"concrete"`
     /// (OSM [`surface`](https://wiki.openstreetmap.org/wiki/Key:surface)).
     pub surface: Option<String>,

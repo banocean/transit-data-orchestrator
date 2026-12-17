@@ -1,3 +1,4 @@
+pub mod osm_tags;
 pub mod platforms;
 pub mod query;
 pub mod routes;
