@@ -8,6 +8,23 @@ use crate::{CanonicalStopId, Csr, FeedId, OsmId, PlatformId, StationId, TransitM
 
 pub use registry::StopRegistry;
 
+/// How a stop's `[lon, lat]` coordinate is configured to be placed and how it was resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopPlacement {
+    /// Place at an exact OSM station node (`railway=station|halt`, `public_transport=station`).
+    OsmStationExact,
+    /// Place at the center of a matched OSM platform (via `stop_area`, code+name, or nearest platform).
+    OsmPlatformCenter,
+    /// Place at a matched OSM stop/platform node (via code+name or nearest node).
+    OsmStopNode,
+    /// Snap onto the nearest point on the matched OSM track/road way.
+    OsmWaySnap,
+    /// Keep the original GTFS `stops.txt` coordinate without snapping.
+    GtfsOriginal,
+}
+
 /// Per-feed GTFS stop binding so a single canonical stop preserves names & codes from ALL feeds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -45,8 +62,8 @@ pub struct CanonicalStop {
     pub osm_edge: [i64; 2],
     /// Distance (meters) between the original GTFS coordinate and the snapped coordinate.
     pub snap_distance_m: f64,
-    /// Placement strategy that produced `pt` (e.g. `"osm_platform_center"`, `"osm_stop_node"`, `"osm_way_snap"`).
-    pub placement: String,
+    /// Placement strategy that produced `pt`.
+    pub placement: StopPlacement,
     /// Primary linked platform, if any (additional linked platforms are in `StopRegistry::platform_ids`).
     pub platform_id: Option<PlatformId>,
     /// Parent station, if this stop belongs to one.

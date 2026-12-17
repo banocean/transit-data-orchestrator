@@ -3,7 +3,7 @@ use serde::Serialize;
 use crate::platforms::PlatformRecord;
 use crate::routes::GtfsRouteRef;
 use crate::stations::{StationBuilding, StationExit, StationPassage};
-use crate::stops::GtfsStopRef;
+use crate::stops::{GtfsStopRef, StopPlacement};
 use crate::{
     CanonicalStopId, FeedId, PlatformId, RouteId, StationId, TransitMode, TransitRegistry,
 };
@@ -27,7 +27,7 @@ pub struct StopDetail {
     pub osm_name: Option<String>,
     pub modes: Vec<TransitMode>,
     pub pt: [f64; 2],
-    pub placement: String,
+    pub placement: StopPlacement,
     pub station_id: Option<StationId>,
     pub platform_ids: Vec<PlatformId>,
     pub aliases: Vec<String>,
