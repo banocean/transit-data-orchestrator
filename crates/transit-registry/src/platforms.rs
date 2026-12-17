@@ -179,17 +179,39 @@ impl<'de> Deserialize<'de> for PlatformModes {
     }
 }
 
+/// Metadata tags for a transit platform, primarily extracted verbatim from
+/// OpenStreetMap (OSM) tags.
+///
+/// Most fields are kept as raw `Option<String>` values because OSM tags are
+/// free-form and may contain non-boolean or multi-value entries (e.g.
+/// `level="-1;0"`, `wheelchair="limited"`, `covered="partial"`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PlatformTags {
+    /// Platform name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
+    /// Platform reference or number, e.g. `"1"`, `"2a"` (OSM [`ref`](https://wiki.openstreetmap.org/wiki/Key:ref)).
     pub ref_code: Option<String>,
+    /// Floor/level indicator; may be a single number or a range/list like `"-1;0"`
+    /// (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
+    /// Relative vertical stacking order, typically an integer from `"-5"` to `"5"`
+    /// (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
     pub layer: Option<String>,
+    /// Vertical placement relative to ground, e.g. `"underground"`, `"surface"`, `"overground"`
+    /// (OSM [`location`](https://wiki.openstreetmap.org/wiki/Key:location)).
     pub location: Option<String>,
+    /// Whether the platform is sheltered from weather, e.g. `"yes"`, `"no"`, `"partial"`
+    /// (OSM [`covered`](https://wiki.openstreetmap.org/wiki/Key:covered)).
     pub covered: Option<String>,
+    /// Wheelchair accessibility status, e.g. `"yes"`, `"limited"`, `"no"`
+    /// (OSM [`wheelchair`](https://wiki.openstreetmap.org/wiki/Key:wheelchair)).
     pub wheelchair: Option<String>,
+    /// Presence of tactile paving for visually impaired passengers, e.g. `"yes"`, `"no"`, `"incorrect"`
+    /// (OSM [`tactile_paving`](https://wiki.openstreetmap.org/wiki/Key:tactile_paving)).
     pub tactile_paving: Option<String>,
+    /// Physical surface material, e.g. `"asphalt"`, `"paving_stones"`, `"concrete"`
+    /// (OSM [`surface`](https://wiki.openstreetmap.org/wiki/Key:surface)).
     pub surface: Option<String>,
     /// Bitfield of transit modes served by this platform (derived from OSM
     /// `<mode>=yes` and legacy platform tags).
@@ -197,19 +219,32 @@ pub struct PlatformTags {
     pub platform_modes: PlatformModes,
 }
 
+/// A physical transit platform extracted from OSM (either a way or a multipolygon relation)
+/// and indexed in the registry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PlatformRecord {
+    /// Internal registry identifier assigned upon insertion.
     pub id: PlatformId,
+    /// Source OpenStreetMap way or relation ID.
     pub osm_id: i64,
+    /// `true` if the geometry was assembled from an OSM multipolygon relation rather than a single way.
     pub from_relation: bool,
+    /// Platform footprint geometry (`Polygon` or `LineString` in `[lon, lat]` coordinates).
     pub geom: ShapeGeom,
+    /// Centroid `[lon, lat]` of the platform geometry.
     pub center: [f64; 2],
+    /// Number of inner cutout rings (e.g. stairwells/courtyards) in a multipolygon platform.
     pub inner_holes: usize,
+    /// OSM metadata tags and derived mode bitfield for this platform.
     pub tags: PlatformTags,
+    /// Name of the parent station, if known from OSM or matching.
     pub station_name: Option<String>,
+    /// Linked parent station in the registry, if resolved.
     pub station_id: Option<StationId>,
+    /// Track reference codes (`railway:track_ref` / `local_ref`) of adjacent tracks.
     pub track_refs: Vec<String>,
+    /// OSM way IDs of rail/tram tracks adjacent to this platform.
     pub track_way_ids: Vec<i64>,
 }
 

@@ -4,61 +4,101 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CanonicalStopId, Csr, PlatformId, ShapeGeom, StationId, TransitMode, WayDir};
 
+/// A station building footprint extracted from OSM (e.g. `building=train_station` or `public_transport=station`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StationBuilding {
+    /// Source OpenStreetMap way or relation ID.
     pub osm_id: i64,
+    /// Building footprint geometry in `[lon, lat]` coordinates.
     pub geom: ShapeGeom,
+    /// Building name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
+    /// OSM building or station classification (e.g. `"train_station"`, `"station"`).
     pub building_type: String,
+    /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
+    /// Wheelchair accessibility status (OSM [`wheelchair`](https://wiki.openstreetmap.org/wiki/Key:wheelchair)).
     pub wheelchair: Option<String>,
 }
 
+/// An underground passage, footbridge, concourse, or corridor connecting parts of a station.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StationPassage {
+    /// Source OpenStreetMap way or relation ID.
     pub osm_id: i64,
+    /// Passage classification (e.g. `"tunnel"`, `"bridge"`, `"corridor"`, `"steps"`).
     pub passage_type: String,
+    /// Passage geometry (`LineString` or `Polygon` in `[lon, lat]` coordinates).
     pub geom: ShapeGeom,
+    /// Passage name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
+    /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
+    /// Relative vertical stacking order (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
     pub layer: Option<String>,
+    /// Associated station name, if resolved.
     pub station_name: Option<String>,
 }
 
+/// A station entrance or exit node extracted from OSM
+/// ([`railway=subway_entrance`](https://wiki.openstreetmap.org/wiki/Tag:railway%3Dsubway_entrance)
+/// or [`entrance=*`](https://wiki.openstreetmap.org/wiki/Key:entrance)).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StationExit {
+    /// Source OpenStreetMap node ID.
     pub osm_id: i64,
+    /// Entrance coordinates `[lon, lat]`.
     pub pt: [f64; 2],
+    /// Entrance name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
+    /// Exit reference number/letter, e.g. `"1"`, `"A"` (OSM [`ref`](https://wiki.openstreetmap.org/wiki/Key:ref)).
     pub ref_code: Option<String>,
+    /// OSM entrance type, e.g. `"subway_entrance"`, `"main"`, `"yes"` (OSM [`entrance`](https://wiki.openstreetmap.org/wiki/Key:entrance)).
     pub entrance: String,
+    /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
+    /// Wheelchair accessibility status (OSM [`wheelchair`](https://wiki.openstreetmap.org/wiki/Key:wheelchair)).
     pub wheelchair: Option<String>,
+    /// Associated station name, if resolved.
     pub station_name: Option<String>,
+    /// Kind of station feature this exit is attached to (e.g. `"building"`, `"passage"`, `"platform"`).
     pub attached_to: String,
 }
 
+/// A rail/tram track segment passing through a station, linked to its adjacent platforms.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StationTrack {
+    /// Source OpenStreetMap way ID.
     pub osm_way_id: i64,
+    /// Transit mode of this track (e.g. `Rail`, `Subway`, `Tram`).
     pub mode: TransitMode,
+    /// Track number/code from OSM `railway:track_ref` or `local_ref`.
     pub track_ref: Option<String>,
+    /// Allowed travel direction along the way's node order.
     pub oneway: WayDir,
+    /// Associated station name, if resolved.
     pub station_name: Option<String>,
+    /// Reference codes of platforms adjacent to this track.
     pub platform_refs: Vec<String>,
+    /// OSM IDs of platforms adjacent to this track.
     pub platform_osm_ids: Vec<i64>,
+    /// Track centerline coordinates as `[[lon, lat], ...]`.
     pub coords: Vec<Vec<f64>>,
 }
 
+/// A canonical transit station grouping platforms, stops, buildings, passages, and exits.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StationRecord {
+    /// Internal registry identifier.
     pub id: StationId,
+    /// Canonical station display name.
     pub name: String,
+    /// Representative `[lon, lat]` center point of the station.
     pub center: [f64; 2],
 }
 

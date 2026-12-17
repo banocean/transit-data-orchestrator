@@ -12,32 +12,50 @@ pub use registry::StopRegistry;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct GtfsStopRef {
+    /// Feed that this GTFS stop record originates from.
     pub feed: FeedId,
+    /// Raw `stop_id` from the feed's `stops.txt`.
     pub gtfs_stop_id: String,
+    /// Raw `stop_name` from the feed's `stops.txt`.
     pub name: String,
+    /// Optional `stop_code` / `platform_code` from the feed's `stops.txt`.
     pub stop_code: Option<String>,
 }
 
+/// A deduplicated, OSM-matched transit stop combining one or more GTFS stops across feeds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct CanonicalStop {
+    /// Internal dense registry identifier.
     pub id: CanonicalStopId,
     /// Deterministic external ID derived from primary `OsmId` (or geohash+name fallback),
     /// stable across daily rebuilds while internal indexing stays dense `u32`.
     pub stable_id: u64,
     /// Primary display name (all per-feed GTFS names are preserved in `gtfs_refs(id)`).
     pub display_name: String,
+    /// Optional stop/platform code (e.g. `"01"`, `"2"`).
     pub stop_code: Option<String>,
+    /// Matched OSM feature name, if available.
     pub osm_name: Option<String>,
+    /// Distinct transit modes serving this stop.
     pub modes: Vec<TransitMode>,
+    /// Snapped stop coordinates `[lon, lat]`.
     pub pt: [f64; 2],
+    /// Endpoints `[from_osm_node, to_osm_node]` of the snapped OSM graph edge (`[0, 0]` if unsnapped).
     pub osm_edge: [i64; 2],
+    /// Distance (meters) between the original GTFS coordinate and the snapped coordinate.
     pub snap_distance_m: f64,
+    /// Placement strategy that produced `pt` (e.g. `"osm_platform_center"`, `"osm_stop_node"`, `"osm_way_snap"`).
     pub placement: String,
+    /// Primary linked platform, if any (additional linked platforms are in `StopRegistry::platform_ids`).
     pub platform_id: Option<PlatformId>,
+    /// Parent station, if this stop belongs to one.
     pub station_id: Option<StationId>,
+    /// Name of the OSM street/track way this stop sits on, if known.
     pub osm_way_name: Option<String>,
+    /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
     pub level: Option<String>,
+    /// Relative vertical stacking order (OSM [`layer`](https://wiki.openstreetmap.org/wiki/Key:layer)).
     pub layer: Option<String>,
 }
 
