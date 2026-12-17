@@ -1,8 +1,183 @@
 use std::collections::HashMap;
+use std::fmt;
+use std::ops::{BitAnd, BitOr, BitOrAssign};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{CanonicalStopId, Csr, PlatformId, ShapeGeom, StationId};
+
+/// Bitfield of transit modes served by a platform, derived from OSM
+/// [Public Transport v2](https://wiki.openstreetmap.org/wiki/Public_transport)
+/// mode keys (`train=yes`, `subway=yes`, `tram=yes`, `bus=yes`, etc.) and
+/// legacy platform tags (`railway=platform`, `highway=platform`).
+///
+/// Serializes to/from JSON as a list of lowercase mode names (e.g. `["tram", "bus"]`),
+/// while storing a compact 2-byte `u16` bitmask in memory and `rkyv` snapshots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct PlatformModes(pub u16);
+
+impl PlatformModes {
+    /// No mode bits set.
+    pub const NONE: Self = Self(0);
+    /// Heavy / mainline rail (`train=yes` or generic `railway=platform`).
+    pub const RAIL: Self = Self(1 << 0);
+    /// Metro / underground (`subway=yes`).
+    pub const SUBWAY: Self = Self(1 << 1);
+    /// Light rail / S-Bahn (`light_rail=yes`).
+    pub const LIGHT_RAIL: Self = Self(1 << 2);
+    /// Streetcar / tram (`tram=yes`).
+    pub const TRAM: Self = Self(1 << 3);
+    /// Monorail (`monorail=yes`).
+    pub const MONORAIL: Self = Self(1 << 4);
+    /// Funicular railway (`funicular=yes`).
+    pub const FUNICULAR: Self = Self(1 << 5);
+    /// Local / regional bus (`bus=yes` or generic `highway=platform`).
+    pub const BUS: Self = Self(1 << 6);
+    /// Long-distance coach (`coach=yes`).
+    pub const COACH: Self = Self(1 << 7);
+    /// Trolleybus (`trolleybus=yes`).
+    pub const TROLLEYBUS: Self = Self(1 << 8);
+    /// Ferry terminal / pier (`ferry=yes`).
+    pub const FERRY: Self = Self(1 << 9);
+    /// Aerialway / cable car (`aerialway=yes`).
+    pub const AERIALWAY: Self = Self(1 << 10);
+    /// Shared taxi / marshrutka (`share_taxi=yes`).
+    pub const SHARE_TAXI: Self = Self(1 << 11);
+
+    /// All rail-family modes combined.
+    pub const ANY_RAIL: Self = Self(
+        Self::RAIL.0 | Self::SUBWAY.0 | Self::LIGHT_RAIL.0 | Self::TRAM.0 | Self::MONORAIL.0 | Self::FUNICULAR.0,
+    );
+    /// All road-family modes combined.
+    pub const ANY_ROAD: Self = Self(Self::BUS.0 | Self::COACH.0 | Self::TROLLEYBUS.0 | Self::SHARE_TAXI.0);
+    /// All known modes combined.
+    pub const ALL: Self = Self((1 << 12) - 1);
+
+    const ALL_FLAGS: &[(Self, &'static str)] = &[
+        (Self::RAIL, "rail"),
+        (Self::SUBWAY, "subway"),
+        (Self::LIGHT_RAIL, "light_rail"),
+        (Self::TRAM, "tram"),
+        (Self::MONORAIL, "monorail"),
+        (Self::FUNICULAR, "funicular"),
+        (Self::BUS, "bus"),
+        (Self::COACH, "coach"),
+        (Self::TROLLEYBUS, "trolleybus"),
+        (Self::FERRY, "ferry"),
+        (Self::AERIALWAY, "aerialway"),
+        (Self::SHARE_TAXI, "share_taxi"),
+    ];
+
+    /// Returns `true` if no mode bits are set.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Returns `true` if all bits in `other` are set in `self`.
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    /// Returns `true` if any bit in `other` is set in `self`.
+    pub const fn intersects(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
+    /// Sets all bits in `other`.
+    pub fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    /// Clears all bits in `other`.
+    pub fn remove(&mut self, other: Self) {
+        self.0 &= !other.0;
+    }
+
+    /// Returns `true` if more than one mode bit is set.
+    pub const fn is_mixed(self) -> bool {
+        self.0.count_ones() > 1
+    }
+
+    /// Parses a single mode name (case-insensitive) into its bitflag.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "rail" | "train" => Some(Self::RAIL),
+            "subway" | "metro" => Some(Self::SUBWAY),
+            "light_rail" => Some(Self::LIGHT_RAIL),
+            "tram" => Some(Self::TRAM),
+            "monorail" => Some(Self::MONORAIL),
+            "funicular" => Some(Self::FUNICULAR),
+            "bus" => Some(Self::BUS),
+            "coach" => Some(Self::COACH),
+            "trolleybus" => Some(Self::TROLLEYBUS),
+            "ferry" => Some(Self::FERRY),
+            "aerialway" | "aerial_lift" => Some(Self::AERIALWAY),
+            "share_taxi" => Some(Self::SHARE_TAXI),
+            "mixed" => Some(Self::ALL),
+            _ => None,
+        }
+    }
+
+    /// Returns the list of lowercase mode names for all set bits.
+    pub fn to_names(self) -> Vec<&'static str> {
+        Self::ALL_FLAGS
+            .iter()
+            .filter(|(flag, _)| self.intersects(*flag))
+            .map(|(_, name)| *name)
+            .collect()
+    }
+}
+
+impl BitOr for PlatformModes {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self::Output {
+        Self(self.0 | rhs.0)
+    }
+}
+
+impl BitOrAssign for PlatformModes {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.0 |= rhs.0;
+    }
+}
+
+impl BitAnd for PlatformModes {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self::Output {
+        Self(self.0 & rhs.0)
+    }
+}
+
+impl fmt::Display for PlatformModes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names = self.to_names();
+        if names.is_empty() {
+            f.write_str("none")
+        } else {
+            f.write_str(&names.join(","))
+        }
+    }
+}
+
+impl Serialize for PlatformModes {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.to_names().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PlatformModes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let names = Vec::<String>::deserialize(deserializer)?;
+        let mut modes = PlatformModes::NONE;
+        for name in names {
+            if let Some(flag) = PlatformModes::from_name(&name) {
+                modes |= flag;
+            }
+        }
+        Ok(modes)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -16,7 +191,10 @@ pub struct PlatformTags {
     pub wheelchair: Option<String>,
     pub tactile_paving: Option<String>,
     pub surface: Option<String>,
-    pub platform_mode: String, // "rail", "tram", "bus", "mixed"
+    /// Bitfield of transit modes served by this platform (derived from OSM
+    /// `<mode>=yes` and legacy platform tags).
+    #[serde(rename = "platform_mode")]
+    pub platform_modes: PlatformModes,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
