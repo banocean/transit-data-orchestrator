@@ -7,6 +7,7 @@ pub mod snapshot;
 pub mod spatial;
 pub mod stations;
 pub mod stops;
+pub mod string_pool;
 
 use std::collections::HashMap;
 

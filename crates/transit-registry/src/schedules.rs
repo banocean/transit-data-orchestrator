@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+use std::num::NonZeroU16;
+
 use serde::{Deserialize, Serialize};
 
+use crate::string_pool::{StrId, StringPool, StringPoolBuilder};
 use crate::{CanonicalStopId, Csr, FeedId, RouteId, TransitMode};
 
 /// Lightweight, dependency-free Gregorian calendar date (`YYYY-MM-DD`).
@@ -150,30 +154,123 @@ pub struct Departure {
     pub platform_code: Option<String>,
 }
 
+/// Deduplicated trip-level metadata shared across all stop departures of the same trip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+struct TripMeta {
+    feed_id: FeedId,
+    service_id: u32,
+    trip_id: StrId,
+    route_id: Option<RouteId>,
+    route_short_name: StrId,
+    headsign: StrId,
+    mode: TransitMode,
+}
+
+/// Compact 12-byte `Copy` departure entry stored in CSR order per stop (zero heap strings).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+struct CompactDeparture {
+    trip_idx: u32,
+    departure_sec: u32,
+    dwell_sec: u16,
+    platform_code: Option<NonZeroU16>,
+}
+
 /// Finalized, CSR-indexed departure timetable per `CanonicalStopId` + `ServiceCalendar` table.
 /// Handles both same-day services and yesterday's `>= 24:00:00` overnight trips seamlessly.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct ScheduleStore {
     calendars: Box<[ServiceCalendar]>,
-    departures_by_stop: Csr<Departure>,
+    strings: StringPool,
+    platform_codes: StringPool,
+    trips: Box<[TripMeta]>,
+    departures_by_stop: Csr<CompactDeparture>,
 }
 
 impl ScheduleStore {
     pub fn empty(stop_count: usize) -> Self {
         Self {
             calendars: Box::new([]),
+            strings: StringPool::empty(),
+            platform_codes: StringPool::empty(),
+            trips: Box::new([]),
             departures_by_stop: Csr::from_vecs(vec![Vec::new(); stop_count]),
         }
     }
 
-    pub fn from_grouped(calendars: Vec<ServiceCalendar>, mut groups: Vec<Vec<Departure>>) -> Self {
-        for g in &mut groups {
-            g.sort_unstable_by_key(|d| d.departure_sec);
+    pub fn from_grouped(calendars: Vec<ServiceCalendar>, groups: Vec<Vec<Departure>>) -> Self {
+        let mut strings = StringPoolBuilder::new();
+        let mut platform_codes = StringPoolBuilder::new();
+        let mut trips: Vec<TripMeta> = Vec::new();
+        let mut trip_dedup: HashMap<TripMeta, u32> = HashMap::new();
+
+        let mut compact_groups: Vec<Vec<CompactDeparture>> = Vec::with_capacity(groups.len());
+        for group in groups {
+            let mut cg: Vec<CompactDeparture> = Vec::with_capacity(group.len());
+            for d in group {
+                let meta = TripMeta {
+                    feed_id: d.feed_id,
+                    service_id: d.service_id,
+                    trip_id: strings.intern(&d.trip_id),
+                    route_id: d.route_id,
+                    route_short_name: strings.intern(&d.route_short_name),
+                    headsign: strings.intern(&d.headsign),
+                    mode: d.mode,
+                };
+                let trip_idx = *trip_dedup.entry(meta).or_insert_with(|| {
+                    let idx = trips.len() as u32;
+                    trips.push(meta);
+                    idx
+                });
+
+                let platform_code = d
+                    .platform_code
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|pc| NonZeroU16::new((platform_codes.intern(pc).0 + 1).min(u16::MAX as u32) as u16));
+                let dwell_sec = d.departure_sec.saturating_sub(d.arrival_sec).min(u16::MAX as u32) as u16;
+                cg.push(CompactDeparture {
+                    trip_idx,
+                    departure_sec: d.departure_sec,
+                    dwell_sec,
+                    platform_code,
+                });
+            }
+            cg.sort_unstable_by_key(|d| d.departure_sec);
+            compact_groups.push(cg);
         }
+
         Self {
             calendars: calendars.into_boxed_slice(),
-            departures_by_stop: Csr::from_vecs(groups),
+            strings: strings.finalize(),
+            platform_codes: platform_codes.finalize(),
+            trips: trips.into_boxed_slice(),
+            departures_by_stop: Csr::from_vecs(compact_groups),
+        }
+    }
+
+    fn materialize(&self, cd: CompactDeparture, sub_day: bool) -> Departure {
+        let t = self.trips[cd.trip_idx as usize];
+        let departure_sec = if sub_day {
+            cd.departure_sec.saturating_sub(86_400)
+        } else {
+            cd.departure_sec
+        };
+        Departure {
+            feed_id: t.feed_id,
+            service_id: t.service_id,
+            trip_id: self.strings.get(t.trip_id).to_string(),
+            route_id: t.route_id,
+            route_short_name: self.strings.get(t.route_short_name).to_string(),
+            headsign: self.strings.get(t.headsign).to_string(),
+            mode: t.mode,
+            departure_sec,
+            arrival_sec: departure_sec.saturating_sub(cd.dwell_sec as u32),
+            platform_code: cd
+                .platform_code
+                .map(|id| self.platform_codes.get(StrId((id.get() - 1) as u32)).to_string()),
         }
     }
 
@@ -242,15 +339,13 @@ impl ScheduleStore {
         let y_from = from_sec.saturating_add(86_400);
         let y_end = end_sec.saturating_add(86_400);
         let start = slice.partition_point(|d| d.departure_sec < y_from);
-        for d in &slice[start..] {
+        for &d in &slice[start..] {
             if d.departure_sec > y_end {
                 break;
             }
-            if self.service_active(d.service_id, prev_date) {
-                let mut adj = d.clone();
-                adj.departure_sec = adj.departure_sec.saturating_sub(86_400);
-                adj.arrival_sec = adj.arrival_sec.saturating_sub(86_400);
-                results.push(adj);
+            let service_id = self.trips[d.trip_idx as usize].service_id;
+            if self.service_active(service_id, prev_date) {
+                results.push(self.materialize(d, true));
                 if results.len() >= limit {
                     break;
                 }
@@ -259,12 +354,13 @@ impl ScheduleStore {
 
         // 2. Today's active services in `[from_sec, end_sec]`
         let start = slice.partition_point(|d| d.departure_sec < from_sec);
-        for d in &slice[start..] {
+        for &d in &slice[start..] {
             if d.departure_sec > end_sec {
                 break;
             }
-            if self.service_active(d.service_id, date) {
-                results.push(d.clone());
+            let service_id = self.trips[d.trip_idx as usize].service_id;
+            if self.service_active(service_id, date) {
+                results.push(self.materialize(d, false));
                 if results.len() >= limit * 2 {
                     break;
                 }
