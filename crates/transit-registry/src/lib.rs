@@ -180,7 +180,7 @@ impl<T> Csr<T> {
     }
 }
 
-/// Phase 1 (Mutable): dynamic HashMap-backed builder used while ingesting multiple GTFS feeds + OSM.
+/// Mutable, HashMap-backed builder used while ingesting multiple GTFS feeds and OSM data.
 pub struct TransitRegistryBuilder {
     feed_names: Vec<String>,
     feed_name_to_id: HashMap<String, FeedId>,
@@ -213,7 +213,7 @@ impl TransitRegistryBuilder {
         id
     }
 
-    /// Phase 2 (Finalize): freezes all builders into contiguous slice/CSR read-only registries + spatial index.
+    /// Freezes all builders into contiguous slice/CSR read-only registries and builds the spatial index.
     pub fn finalize(self) -> TransitRegistry {
         let stop_count = self.stops.len();
         let station_count = self.stations.len();
@@ -245,7 +245,7 @@ impl Default for TransitRegistryBuilder {
     }
 }
 
-/// Phase 2 (Finalized / Immutable): flat slice & CSR-indexed runtime registry with zero internal hashing.
+/// Immutable, flat slice and CSR-indexed runtime registry with zero internal hashing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TransitRegistry {

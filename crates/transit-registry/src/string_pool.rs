@@ -52,7 +52,7 @@ impl StringPool {
     }
 }
 
-/// Phase 1 (Mutable) deduplicating builder for a [`StringPool`].
+/// Mutable deduplicating builder for a [`StringPool`].
 #[derive(Debug, Default)]
 pub struct StringPoolBuilder {
     data: String,

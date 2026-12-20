@@ -76,7 +76,7 @@ pub struct CanonicalStop {
     pub layer: Option<i8>,
 }
 
-/// Phase 1 (Mutable) stop registry builder.
+/// Mutable stop registry builder.
 pub struct StopRegistryBuilder {
     stops: Vec<CanonicalStop>,
     gtfs_refs: Vec<Vec<GtfsStopRef>>,

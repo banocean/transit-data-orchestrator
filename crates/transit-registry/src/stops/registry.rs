@@ -4,7 +4,7 @@ use crate::{CanonicalStopId, Csr, FeedId, OsmId, PlatformId};
 
 use super::{CanonicalStop, GtfsStopRef};
 
-/// Phase 2 (Finalized / Immutable) stop registry backed by flat slices and CSR arrays.
+/// Immutable stop registry backed by flat slices and CSR arrays.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StopRegistry {

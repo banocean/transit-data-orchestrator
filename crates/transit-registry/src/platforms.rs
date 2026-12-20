@@ -244,7 +244,7 @@ pub struct PlatformRecord {
     pub track_way_ids: Vec<i64>,
 }
 
-/// Phase 1 (Mutable) platform registry builder.
+/// Mutable platform registry builder.
 pub struct PlatformRegistryBuilder {
     platforms: Vec<PlatformRecord>,
     platform_stops: Vec<Vec<CanonicalStopId>>,
@@ -333,7 +333,7 @@ impl Default for PlatformRegistryBuilder {
     }
 }
 
-/// Phase 2 (Finalized / Immutable) platform registry backed by flat slices and CSR arrays.
+/// Immutable platform registry backed by flat slices and CSR arrays.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PlatformRegistry {

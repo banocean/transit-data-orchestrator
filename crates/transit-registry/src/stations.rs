@@ -142,7 +142,7 @@ fn dist_m_approx(a: [f64; 2], b: [f64; 2]) -> f64 {
     (dx * dx + dy * dy).sqrt()
 }
 
-/// Phase 1 (Mutable) station foundation builder.
+/// Mutable station registry builder.
 pub struct StationRegistryBuilder {
     stations: Vec<StationRecord>,
     station_buildings: Vec<Vec<u32>>,
@@ -293,7 +293,7 @@ impl Default for StationRegistryBuilder {
     }
 }
 
-/// Phase 2 (Finalized / Immutable) station registry backed by flat slices and CSR arrays.
+/// Immutable station registry backed by flat slices and CSR arrays.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StationRegistry {

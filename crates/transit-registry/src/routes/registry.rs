@@ -4,7 +4,7 @@ use crate::{CanonicalStopId, Csr, FeedId, JunctionId, RouteId, SegmentId};
 
 use super::{GtfsRouteRef, JunctionNode, RouteRecord, TrackSegment};
 
-/// Phase 2 (Finalized / Immutable) route graph backed by flat slices and CSR arrays.
+/// Immutable route graph backed by flat slices and CSR arrays.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct RouteRegistry {

@@ -4,7 +4,7 @@ use crate::{CanonicalStopId, Csr, FeedId, JunctionId, RouteId, SegmentId, Transi
 
 use super::{GtfsRouteRef, JunctionNode, RouteRecord, RouteRegistry, TrackSegment};
 
-/// Phase 1 (Mutable) route graph builder.
+/// Mutable route graph builder.
 pub struct RouteRegistryBuilder {
     junctions: Vec<JunctionNode>,
     osm_to_junction: HashMap<i64, JunctionId>,
