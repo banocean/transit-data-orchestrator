@@ -42,12 +42,12 @@ impl StringPool {
     /// Looks up an interned string by its [`StrId`], returning `""` if out of bounds.
     #[inline]
     pub fn get(&self, id: StrId) -> &str {
-        let i = id.0 as usize;
-        if i + 1 >= self.offsets.len() {
+        let index = id.0 as usize;
+        if index + 1 >= self.offsets.len() {
             return "";
         }
-        let start = self.offsets[i] as usize;
-        let end = self.offsets[i + 1] as usize;
+        let start = self.offsets[index] as usize;
+        let end = self.offsets[index + 1] as usize;
         &self.data[start..end]
     }
 }
@@ -70,15 +70,15 @@ impl StringPoolBuilder {
         }
     }
 
-    /// Interns `s`, returning its existing [`StrId`] if already present.
-    pub fn intern(&mut self, s: &str) -> StrId {
-        if let Some(&id) = self.dedup.get(s) {
+    /// Interns `text`, returning its existing [`StrId`] if already present.
+    pub fn intern(&mut self, text: &str) -> StrId {
+        if let Some(&id) = self.dedup.get(text) {
             return id;
         }
         let id = StrId((self.offsets.len() - 1) as u32);
-        self.data.push_str(s);
+        self.data.push_str(text);
         self.offsets.push(self.data.len() as u32);
-        self.dedup.insert(s.to_string(), id);
+        self.dedup.insert(text.to_string(), id);
         id
     }
 

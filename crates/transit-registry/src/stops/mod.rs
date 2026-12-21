@@ -57,12 +57,12 @@ pub struct CanonicalStop {
     /// Distinct transit modes serving this stop.
     pub modes: Vec<TransitMode>,
     /// Snapped stop coordinates `[lon, lat]`.
-    pub pt: [f64; 2],
+    pub point: [f64; 2],
     /// Endpoints `[from_osm_node, to_osm_node]` of the snapped OSM graph edge (`[0, 0]` if unsnapped).
     pub osm_edge: [i64; 2],
     /// Distance (meters) between the original GTFS coordinate and the snapped coordinate.
     pub snap_distance_m: f64,
-    /// Placement strategy that produced `pt`.
+    /// Placement strategy that produced `point`.
     pub placement: StopPlacement,
     /// Primary linked platform, if any (additional linked platforms are in `StopRegistry::platform_ids`).
     pub platform_id: Option<PlatformId>,
@@ -115,11 +115,11 @@ impl StopRegistryBuilder {
     pub fn insert(&mut self, mut stop: CanonicalStop) -> CanonicalStopId {
         let id = CanonicalStopId(self.stops.len() as u32);
         stop.id = id;
-        let init_plats = stop.platform_id.into_iter().collect();
+        let initial_platforms = stop.platform_id.into_iter().collect();
         self.stops.push(stop);
         self.gtfs_refs.push(Vec::new());
         self.osm_ids.push(Vec::new());
-        self.platform_ids.push(init_plats);
+        self.platform_ids.push(initial_platforms);
         self.aliases.push(Vec::new());
         self.connected.push(Vec::new());
         id
@@ -134,13 +134,13 @@ impl StopRegistryBuilder {
         stop_code: Option<String>,
     ) {
         self.gtfs_to_stop.insert((feed, gtfs_stop_id.clone()), stop_id);
-        let idx = stop_id.0 as usize;
-        if !self.gtfs_refs[idx]
+        let index = stop_id.0 as usize;
+        if !self.gtfs_refs[index]
             .iter()
-            .any(|r| r.feed == feed && r.gtfs_stop_id == gtfs_stop_id)
+            .any(|gtfs_ref| gtfs_ref.feed == feed && gtfs_ref.gtfs_stop_id == gtfs_stop_id)
         {
             self.add_alias(stop_id, &name);
-            self.gtfs_refs[idx].push(GtfsStopRef {
+            self.gtfs_refs[index].push(GtfsStopRef {
                 feed,
                 gtfs_stop_id,
                 name,
@@ -164,13 +164,13 @@ impl StopRegistryBuilder {
     }
 
     pub fn add_alias(&mut self, stop_id: CanonicalStopId, alias: &str) {
-        let norm = alias.trim().to_lowercase();
-        if norm.is_empty() {
+        let normalized = alias.trim().to_lowercase();
+        if normalized.is_empty() {
             return;
         }
         let list = &mut self.aliases[stop_id.0 as usize];
-        if !list.contains(&norm) {
-            list.push(norm);
+        if !list.contains(&normalized) {
+            list.push(normalized);
         }
     }
 
@@ -178,13 +178,13 @@ impl StopRegistryBuilder {
         if a == b {
             return;
         }
-        let la = &mut self.connected[a.0 as usize];
-        if !la.contains(&b) {
-            la.push(b);
+        let a_connected = &mut self.connected[a.0 as usize];
+        if !a_connected.contains(&b) {
+            a_connected.push(b);
         }
-        let lb = &mut self.connected[b.0 as usize];
-        if !lb.contains(&a) {
-            lb.push(a);
+        let b_connected = &mut self.connected[b.0 as usize];
+        if !b_connected.contains(&a) {
+            b_connected.push(a);
         }
     }
 
@@ -209,30 +209,30 @@ impl StopRegistryBuilder {
     /// Freezes into contiguous slices + CSR arrays + sorted binary-search runtime indices.
     pub fn finalize(self) -> StopRegistry {
         let mut gtfs_index: Vec<((FeedId, String), CanonicalStopId)> = Vec::new();
-        for (idx, refs) in self.gtfs_refs.iter().enumerate() {
-            let cid = CanonicalStopId(idx as u32);
-            for r in refs {
-                gtfs_index.push(((r.feed, r.gtfs_stop_id.clone()), cid));
+        for (index, refs) in self.gtfs_refs.iter().enumerate() {
+            let stop_id = CanonicalStopId(index as u32);
+            for gtfs_ref in refs {
+                gtfs_index.push(((gtfs_ref.feed, gtfs_ref.gtfs_stop_id.clone()), stop_id));
             }
         }
         gtfs_index.sort_unstable();
         gtfs_index.dedup();
 
         let mut osm_index: Vec<(OsmId, CanonicalStopId)> = Vec::new();
-        for (idx, ids) in self.osm_ids.iter().enumerate() {
-            let cid = CanonicalStopId(idx as u32);
-            for &oid in ids {
-                osm_index.push((oid, cid));
+        for (index, ids) in self.osm_ids.iter().enumerate() {
+            let stop_id = CanonicalStopId(index as u32);
+            for &osm_id in ids {
+                osm_index.push((osm_id, stop_id));
             }
         }
         osm_index.sort_unstable();
         osm_index.dedup();
 
         let mut alias_index: Vec<(String, CanonicalStopId)> = Vec::new();
-        for (idx, al) in self.aliases.iter().enumerate() {
-            let cid = CanonicalStopId(idx as u32);
-            for a in al {
-                alias_index.push((a.clone(), cid));
+        for (index, aliases) in self.aliases.iter().enumerate() {
+            let stop_id = CanonicalStopId(index as u32);
+            for alias in aliases {
+                alias_index.push((alias.clone(), stop_id));
             }
         }
         alias_index.sort_unstable();
@@ -241,7 +241,7 @@ impl StopRegistryBuilder {
         let mut stable_index: Vec<(u64, CanonicalStopId)> = self
             .stops
             .iter()
-            .map(|s| (s.stable_id, s.id))
+            .map(|stop| (stop.stable_id, stop.id))
             .collect();
         stable_index.sort_unstable();
 

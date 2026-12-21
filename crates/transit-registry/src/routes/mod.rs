@@ -16,7 +16,7 @@ pub use registry::RouteRegistry;
 pub struct JunctionNode {
     pub id: JunctionId,
     pub osm_node_id: i64,
-    pub pt: [f64; 2],
+    pub point: [f64; 2],
 }
 
 /// A deduplicated, Bezier-smoothed piece of track/road shared by every route that traverses it.

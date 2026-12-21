@@ -44,7 +44,7 @@ pub struct StationBuilding {
     /// Source OpenStreetMap way or relation ID.
     pub osm_id: i64,
     /// Building footprint geometry in `[lon, lat]` coordinates.
-    pub geom: ShapeGeom,
+    pub geometry: ShapeGeom,
     /// Building name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
     /// OSM building or station classification (e.g. `"train_station"`, `"station"`).
@@ -64,7 +64,7 @@ pub struct StationPassage {
     /// Passage classification.
     pub passage_type: PassageType,
     /// Passage geometry (`LineString` or `Polygon` in `[lon, lat]` coordinates).
-    pub geom: ShapeGeom,
+    pub geometry: ShapeGeom,
     /// Passage name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
     /// Floor/level indicator (OSM [`level`](https://wiki.openstreetmap.org/wiki/Key:level)).
@@ -84,7 +84,7 @@ pub struct StationExit {
     /// Source OpenStreetMap node ID.
     pub osm_id: i64,
     /// Entrance coordinates `[lon, lat]`.
-    pub pt: [f64; 2],
+    pub point: [f64; 2],
     /// Entrance name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
     /// Exit reference number/letter, e.g. `"1"`, `"A"` (OSM [`ref`](https://wiki.openstreetmap.org/wiki/Key:ref)).
@@ -120,7 +120,7 @@ pub struct StationTrack {
     /// OSM IDs of platforms adjacent to this track.
     pub platform_osm_ids: Vec<i64>,
     /// Track centerline coordinates as `[[lon, lat], ...]`.
-    pub coords: Vec<Vec<f64>>,
+    pub coordinates: Vec<Vec<f64>>,
 }
 
 /// A canonical transit station grouping platforms, stops, buildings, passages, and exits.
@@ -137,9 +137,9 @@ pub struct StationRecord {
 
 fn dist_m_approx(a: [f64; 2], b: [f64; 2]) -> f64 {
     let lat_rad = (a[1] + b[1]) * 0.5 * std::f64::consts::PI / 180.0;
-    let dx = (a[0] - b[0]) * 111_320.0 * lat_rad.cos();
-    let dy = (a[1] - b[1]) * 110_540.0;
-    (dx * dx + dy * dy).sqrt()
+    let delta_x = (a[0] - b[0]) * 111_320.0 * lat_rad.cos();
+    let delta_y = (a[1] - b[1]) * 110_540.0;
+    (delta_x * delta_x + delta_y * delta_y).sqrt()
 }
 
 /// Mutable station registry builder.
@@ -193,14 +193,18 @@ impl StationRegistryBuilder {
             .unwrap_or(&[])
     }
 
-    pub fn get_or_create(&mut self, name: &str, norm_name: &str, pt: [f64; 2]) -> StationId {
-        if !norm_name.is_empty() {
-            if let Some(cands) = self.name_to_stations.get(norm_name) {
-                if let Some(&sid) = cands
-                    .iter()
-                    .find(|&&sid| dist_m_approx(self.stations[sid.0 as usize].center, pt) <= 450.0)
-                {
-                    return sid;
+    pub fn get_or_create(
+        &mut self,
+        name: &str,
+        normalized_name: &str,
+        point: [f64; 2],
+    ) -> StationId {
+        if !normalized_name.is_empty() {
+            if let Some(candidates) = self.name_to_stations.get(normalized_name) {
+                if let Some(&station_id) = candidates.iter().find(|&&station_id| {
+                    dist_m_approx(self.stations[station_id.0 as usize].center, point) <= 450.0
+                }) {
+                    return station_id;
                 }
             }
         }
@@ -208,58 +212,65 @@ impl StationRegistryBuilder {
         self.stations.push(StationRecord {
             id,
             name: name.to_string(),
-            center: pt,
+            center: point,
         });
         self.station_buildings.push(Vec::new());
         self.station_passages.push(Vec::new());
         self.station_exits.push(Vec::new());
         self.station_platforms.push(Vec::new());
         self.station_stops.push(Vec::new());
-        if !norm_name.is_empty() {
+        if !normalized_name.is_empty() {
             self.name_to_stations
-                .entry(norm_name.to_string())
+                .entry(normalized_name.to_string())
                 .or_default()
                 .push(id);
         }
         id
     }
 
-    pub fn link_building(&mut self, sid: StationId, idx: usize) {
-        self.station_buildings[sid.0 as usize].push(idx as u32);
+    pub fn link_building(&mut self, station_id: StationId, index: usize) {
+        self.station_buildings[station_id.0 as usize].push(index as u32);
     }
 
-    pub fn link_passage(&mut self, sid: StationId, idx: usize) {
-        self.station_passages[sid.0 as usize].push(idx as u32);
+    pub fn link_passage(&mut self, station_id: StationId, index: usize) {
+        self.station_passages[station_id.0 as usize].push(index as u32);
     }
 
-    pub fn link_exit(&mut self, sid: StationId, idx: usize) {
-        self.station_exits[sid.0 as usize].push(idx as u32);
+    pub fn link_exit(&mut self, station_id: StationId, index: usize) {
+        self.station_exits[station_id.0 as usize].push(index as u32);
     }
 
-    pub fn link_platform(&mut self, sid: StationId, pid: PlatformId) {
-        let list = &mut self.station_platforms[sid.0 as usize];
-        if !list.contains(&pid) {
-            list.push(pid);
+    pub fn link_platform(&mut self, station_id: StationId, platform_id: PlatformId) {
+        let list = &mut self.station_platforms[station_id.0 as usize];
+        if !list.contains(&platform_id) {
+            list.push(platform_id);
         }
     }
 
-    pub fn link_stop(&mut self, sid: StationId, cid: CanonicalStopId) {
-        let list = &mut self.station_stops[sid.0 as usize];
-        if !list.contains(&cid) {
-            list.push(cid);
+    pub fn link_stop(&mut self, station_id: StationId, stop_id: CanonicalStopId) {
+        let list = &mut self.station_stops[station_id.0 as usize];
+        if !list.contains(&stop_id) {
+            list.push(stop_id);
         }
     }
 
-    pub fn find_near(&self, norm_name: &str, pt: [f64; 2], max_m: f64) -> Option<StationId> {
-        let cands = self.name_to_stations.get(norm_name)?;
-        cands
+    pub fn find_near(
+        &self,
+        normalized_name: &str,
+        point: [f64; 2],
+        max_meters: f64,
+    ) -> Option<StationId> {
+        let candidates = self.name_to_stations.get(normalized_name)?;
+        candidates
             .iter()
             .copied()
             .min_by(|&a, &b| {
-                dist_m_approx(self.stations[a.0 as usize].center, pt)
-                    .total_cmp(&dist_m_approx(self.stations[b.0 as usize].center, pt))
+                dist_m_approx(self.stations[a.0 as usize].center, point)
+                    .total_cmp(&dist_m_approx(self.stations[b.0 as usize].center, point))
             })
-            .filter(|&sid| dist_m_approx(self.stations[sid.0 as usize].center, pt) <= max_m)
+            .filter(|&station_id| {
+                dist_m_approx(self.stations[station_id.0 as usize].center, point) <= max_meters
+            })
     }
 
     pub fn finalize(self) -> StationRegistry {
@@ -376,12 +387,14 @@ impl StationRegistry {
         self.station_stops.get(id.0 as usize)
     }
 
-    pub fn ids_by_name(&self, norm_name: &str) -> Vec<StationId> {
-        let start = self.name_index.partition_point(|(n, _)| n.as_str() < norm_name);
+    pub fn ids_by_name(&self, normalized_name: &str) -> Vec<StationId> {
+        let start = self
+            .name_index
+            .partition_point(|(name, _)| name.as_str() < normalized_name);
         self.name_index[start..]
             .iter()
-            .take_while(|(n, _)| n.as_str() == norm_name)
-            .map(|&(_, sid)| sid)
+            .take_while(|(name, _)| name.as_str() == normalized_name)
+            .map(|&(_, station_id)| station_id)
             .collect()
     }
 }

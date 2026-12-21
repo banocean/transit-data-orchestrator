@@ -23,77 +23,97 @@ pub struct RouteRegistry {
 
 fn approx_dist_m(a: [f64; 2], b: [f64; 2]) -> f64 {
     let lat_rad = (a[1] + b[1]) * 0.5 * std::f64::consts::PI / 180.0;
-    let dx = (a[0] - b[0]) * 111_320.0 * lat_rad.cos();
-    let dy = (a[1] - b[1]) * 110_540.0;
-    (dx * dx + dy * dy).sqrt()
+    let delta_x = (a[0] - b[0]) * 111_320.0 * lat_rad.cos();
+    let delta_y = (a[1] - b[1]) * 110_540.0;
+    (delta_x * delta_x + delta_y * delta_y).sqrt()
 }
 
 /// Rounds a sharp corner right at a junction seam (`prev -> junction -> next`) using a
 /// sagitta-bounded quadratic Bezier fillet so 3+/4-way intersection turns are also smooth.
 fn append_junction_fillet(
-    out: &mut Vec<[f64; 2]>,
-    next_pt: [f64; 2],
-    max_offset_m: f64,
-    max_leg_m: f64,
+    output: &mut Vec<[f64; 2]>,
+    next_point: [f64; 2],
+    max_offset_meters: f64,
+    max_leg_meters: f64,
 ) {
-    if out.len() < 2 {
-        if out.last() != Some(&next_pt) {
-            out.push(next_pt);
+    if output.len() < 2 {
+        if output.last() != Some(&next_point) {
+            output.push(next_point);
         }
         return;
     }
-    let p1 = *out.last().unwrap();
-    let p0 = out[out.len() - 2];
-    let p2 = next_pt;
+    let junction_point = *output.last().unwrap();
+    let previous_point = output[output.len() - 2];
+    let target_point = next_point;
 
-    let d1 = approx_dist_m(p0, p1);
-    let d2 = approx_dist_m(p1, p2);
-    if d1 < 1.5 || d2 < 1.5 {
-        if out.last() != Some(&p2) {
-            out.push(p2);
+    let distance_prev = approx_dist_m(previous_point, junction_point);
+    let distance_next = approx_dist_m(junction_point, target_point);
+    if distance_prev < 1.5 || distance_next < 1.5 {
+        if output.last() != Some(&target_point) {
+            output.push(target_point);
         }
         return;
     }
 
-    let cos_lat = (p1[1] * std::f64::consts::PI / 180.0).cos();
-    let v1 = [(p1[0] - p0[0]) * cos_lat, p1[1] - p0[1]];
-    let v2 = [(p2[0] - p1[0]) * cos_lat, p2[1] - p1[1]];
-    let n1 = (v1[0] * v1[0] + v1[1] * v1[1]).sqrt();
-    let n2 = (v2[0] * v2[0] + v2[1] * v2[1]).sqrt();
-    if n1 < 1e-12 || n2 < 1e-12 {
-        out.push(p2);
+    let cos_lat = (junction_point[1] * std::f64::consts::PI / 180.0).cos();
+    let incoming_vec = [
+        (junction_point[0] - previous_point[0]) * cos_lat,
+        junction_point[1] - previous_point[1],
+    ];
+    let outgoing_vec = [
+        (target_point[0] - junction_point[0]) * cos_lat,
+        target_point[1] - junction_point[1],
+    ];
+    let incoming_norm =
+        (incoming_vec[0] * incoming_vec[0] + incoming_vec[1] * incoming_vec[1]).sqrt();
+    let outgoing_norm =
+        (outgoing_vec[0] * outgoing_vec[0] + outgoing_vec[1] * outgoing_vec[1]).sqrt();
+    if incoming_norm < 1e-12 || outgoing_norm < 1e-12 {
+        output.push(target_point);
         return;
     }
-    let cos_theta = ((v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)).clamp(-1.0, 1.0);
+    let cos_theta = ((incoming_vec[0] * outgoing_vec[0] + incoming_vec[1] * outgoing_vec[1])
+        / (incoming_norm * outgoing_norm))
+        .clamp(-1.0, 1.0);
     if cos_theta > 0.996 {
-        out.push(p2);
+        output.push(target_point);
         return;
     }
 
-    let angle_rad = cos_theta.acos();
-    let half_sin = (angle_rad * 0.5).sin().max(1e-4);
-    let desired_leg = (2.0 * max_offset_m / half_sin).min(max_leg_m);
-    let t1 = (desired_leg / d1).min(0.45);
-    let t2 = (desired_leg / d2).min(0.45);
+    let angle_radians = cos_theta.acos();
+    let half_sin = (angle_radians * 0.5).sin().max(1e-4);
+    let desired_leg = (2.0 * max_offset_meters / half_sin).min(max_leg_meters);
+    let ratio_prev = (desired_leg / distance_prev).min(0.45);
+    let ratio_next = (desired_leg / distance_next).min(0.45);
 
-    let a = [p1[0] + (p0[0] - p1[0]) * t1, p1[1] + (p0[1] - p1[1]) * t1];
-    let b = [p1[0] + (p2[0] - p1[0]) * t2, p1[1] + (p2[1] - p1[1]) * t2];
+    let fillet_start = [
+        junction_point[0] + (previous_point[0] - junction_point[0]) * ratio_prev,
+        junction_point[1] + (previous_point[1] - junction_point[1]) * ratio_prev,
+    ];
+    let fillet_end = [
+        junction_point[0] + (target_point[0] - junction_point[0]) * ratio_next,
+        junction_point[1] + (target_point[1] - junction_point[1]) * ratio_next,
+    ];
 
-    out.pop();
-    let steps = ((angle_rad / (std::f64::consts::PI / 20.0)).ceil() as usize).clamp(6, 16);
-    for s in 0..=steps {
-        let t = s as f64 / steps as f64;
-        let u = 1.0 - t;
+    output.pop();
+    let steps = ((angle_radians / (std::f64::consts::PI / 20.0)).ceil() as usize).clamp(6, 16);
+    for step in 0..=steps {
+        let parameter = step as f64 / steps as f64;
+        let inverse_parameter = 1.0 - parameter;
         let coord = [
-            u * u * a[0] + 2.0 * u * t * p1[0] + t * t * b[0],
-            u * u * a[1] + 2.0 * u * t * p1[1] + t * t * b[1],
+            inverse_parameter * inverse_parameter * fillet_start[0]
+                + 2.0 * inverse_parameter * parameter * junction_point[0]
+                + parameter * parameter * fillet_end[0],
+            inverse_parameter * inverse_parameter * fillet_start[1]
+                + 2.0 * inverse_parameter * parameter * junction_point[1]
+                + parameter * parameter * fillet_end[1],
         ];
-        if out.last() != Some(&coord) {
-            out.push(coord);
+        if output.last() != Some(&coord) {
+            output.push(coord);
         }
     }
-    if out.last() != Some(&p2) {
-        out.push(p2);
+    if output.last() != Some(&target_point) {
+        output.push(target_point);
     }
 }
 
@@ -183,62 +203,67 @@ impl RouteRegistry {
     }
 
     pub fn routes_by_gtfs(&self, feed: FeedId, gtfs_route_id: &str) -> Vec<RouteId> {
-        let start = self.gtfs_route_index.partition_point(|((f, r), _)| {
-            f.cmp(&feed)
-                .then_with(|| r.as_str().cmp(gtfs_route_id))
-                .is_lt()
-        });
+        let start = self
+            .gtfs_route_index
+            .partition_point(|((entry_feed, entry_route_id), _)| {
+                entry_feed
+                    .cmp(&feed)
+                    .then_with(|| entry_route_id.as_str().cmp(gtfs_route_id))
+                    .is_lt()
+            });
         self.gtfs_route_index[start..]
             .iter()
-            .take_while(|((f, r), _)| *f == feed && r.as_str() == gtfs_route_id)
-            .map(|&(_, rid)| rid)
+            .take_while(|((entry_feed, entry_route_id), _)| {
+                *entry_feed == feed && entry_route_id.as_str() == gtfs_route_id
+            })
+            .map(|&(_, route_id)| route_id)
             .collect()
     }
 
     pub fn routes_by_short_name(&self, short_name: &str) -> Vec<RouteId> {
-        let norm = short_name.trim().to_lowercase();
+        let normalized = short_name.trim().to_lowercase();
         let start = self
             .short_name_index
-            .partition_point(|(n, _)| n.as_str() < norm.as_str());
+            .partition_point(|(name, _)| name.as_str() < normalized.as_str());
         self.short_name_index[start..]
             .iter()
-            .take_while(|(n, _)| n.as_str() == norm.as_str())
-            .map(|&(_, rid)| rid)
+            .take_while(|(name, _)| name.as_str() == normalized.as_str())
+            .map(|&(_, route_id)| route_id)
             .collect()
     }
 
     pub fn junction_by_osm(&self, osm_node_id: i64) -> Option<JunctionId> {
         self.junction_osm_index
-            .binary_search_by_key(&osm_node_id, |&(o, _)| o)
+            .binary_search_by_key(&osm_node_id, |&(entry_osm_id, _)| entry_osm_id)
             .ok()
-            .map(|i| self.junction_osm_index[i].1)
+            .map(|index| self.junction_osm_index[index].1)
     }
 
     /// Concatenates a list of segments' Bezier geometry and smoothly rounds junction-boundary turns.
-    pub fn segments_coords(&self, segs: &[SegmentId]) -> Vec<[f64; 2]> {
-        let mut out: Vec<[f64; 2]> = Vec::new();
-        for &sid in segs {
-            if let Some(seg) = self.segment(sid) {
-                let (max_off, max_leg) = if seg.mode.is_rail_like() {
+    pub fn segments_coords(&self, segments: &[SegmentId]) -> Vec<[f64; 2]> {
+        let mut output: Vec<[f64; 2]> = Vec::new();
+        for &segment_id in segments {
+            if let Some(segment) = self.segment(segment_id) {
+                let (max_offset, max_leg) = if segment.mode.is_rail_like() {
                     (2.0, 12.0)
                 } else {
                     (1.5, 10.0)
                 };
-                let mut at_seam = !out.is_empty();
-                for &pt in &seg.bezier_coords {
-                    if out.last() == Some(&pt) {
+                let mut at_seam = !output.is_empty();
+                for &point in &segment.bezier_coords {
+                    if output.last() == Some(&point) {
                         continue;
                     }
                     if at_seam {
-                        append_junction_fillet(&mut out, pt, max_off, max_leg);
+                        append_junction_fillet(&mut output, point, max_offset, max_leg);
                         at_seam = false;
                     } else {
-                        out.push(pt);
+                        output.push(point);
                     }
                 }
             }
         }
-        out
+        output
     }
 
     pub fn reconstruct_route_coords(&self, id: RouteId) -> Vec<[f64; 2]> {

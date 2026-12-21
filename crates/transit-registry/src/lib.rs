@@ -154,8 +154,8 @@ impl<T> Csr<T> {
         let total: usize = groups.iter().map(Vec::len).sum();
         let mut values = Vec::with_capacity(total);
         offsets.push(0);
-        for g in groups {
-            values.extend(g);
+        for group in groups {
+            values.extend(group);
             offsets.push(values.len() as u32);
         }
         Self {
@@ -165,12 +165,12 @@ impl<T> Csr<T> {
     }
 
     #[inline]
-    pub fn get(&self, idx: usize) -> &[T] {
-        if idx + 1 >= self.offsets.len() {
+    pub fn get(&self, index: usize) -> &[T] {
+        if index + 1 >= self.offsets.len() {
             return &[];
         }
-        let start = self.offsets[idx] as usize;
-        let end = self.offsets[idx + 1] as usize;
+        let start = self.offsets[index] as usize;
+        let end = self.offsets[index + 1] as usize;
         &self.values[start..end]
     }
 
@@ -222,11 +222,11 @@ impl TransitRegistryBuilder {
         let stations = self.stations.finalize();
         let routes = self.routes.finalize(stop_count);
         let spatial = spatial::SpatialIndex::build(
-            stops.as_slice().iter().map(|s| (s.id, s.pt)),
+            stops.as_slice().iter().map(|stop| (stop.id, stop.point)),
             routes
                 .segments()
                 .iter()
-                .map(|seg| (seg.id, seg.bezier_coords.as_slice())),
+                .map(|segment| (segment.id, segment.bezier_coords.as_slice())),
         );
         TransitRegistry {
             feed_names: self.feed_names.into_boxed_slice(),

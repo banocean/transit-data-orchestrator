@@ -45,10 +45,10 @@ impl CalendarDate {
         Some(Self { year, month, day })
     }
 
-    pub fn from_yyyymmdd(ymd: u32) -> Option<Self> {
-        let year = (ymd / 10_000) as i32;
-        let month = ((ymd / 100) % 100) as u8;
-        let day = (ymd % 100) as u8;
+    pub fn from_yyyymmdd(yyyymmdd: u32) -> Option<Self> {
+        let year = (yyyymmdd / 10_000) as i32;
+        let month = ((yyyymmdd / 100) % 100) as u8;
+        let day = (yyyymmdd % 100) as u8;
         Self::new(year, month, day)
     }
 
@@ -60,33 +60,42 @@ impl CalendarDate {
     /// Days since Unix epoch `1970-01-01` (Howard Hinnant's civil-to-days algorithm).
     #[inline]
     pub fn days_since_epoch(self) -> i64 {
-        let y = i64::from(self.year) - if self.month <= 2 { 1 } else { 0 };
-        let era = if y >= 0 { y } else { y - 399 } / 400;
-        let yoe = y - era * 400;
-        let m = i64::from(self.month);
-        let d = i64::from(self.day);
-        let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
+        let adjusted_year = i64::from(self.year) - if self.month <= 2 { 1 } else { 0 };
+        let era = if adjusted_year >= 0 {
+            adjusted_year
+        } else {
+            adjusted_year - 399
+        } / 400;
+        let year_of_era = adjusted_year - era * 400;
+        let month = i64::from(self.month);
+        let day = i64::from(self.day);
+        let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+        let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+        era * 146_097 + day_of_era - 719_468
     }
 
     /// Constructs a `CalendarDate` from days since Unix epoch `1970-01-01`.
     #[inline]
     pub fn from_days_since_epoch(days: i64) -> Self {
-        let z = days + 719_468;
-        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-        let y = yoe + era * 400;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = mp + if mp < 10 { 3 } else { -9 };
-        let year = y + if m <= 2 { 1 } else { 0 };
+        let shifted_days = days + 719_468;
+        let era = if shifted_days >= 0 {
+            shifted_days
+        } else {
+            shifted_days - 146_096
+        } / 146_097;
+        let day_of_era = shifted_days - era * 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
+        let year_base = year_of_era + era * 400;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let month_prime = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+        let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+        let year = year_base + if month <= 2 { 1 } else { 0 };
         Self {
             year: year as i32,
-            month: m as u8,
-            day: d as u8,
+            month: month as u8,
+            day: day as u8,
         }
     }
 
@@ -121,16 +130,16 @@ pub struct ServiceCalendar {
 
 impl ServiceCalendar {
     pub fn is_active_on(&self, date: CalendarDate) -> bool {
-        let ymd = date.to_yyyymmdd();
-        if self.removed_dates.binary_search(&ymd).is_ok() {
+        let yyyymmdd = date.to_yyyymmdd();
+        if self.removed_dates.binary_search(&yyyymmdd).is_ok() {
             return false;
         }
-        if self.added_dates.binary_search(&ymd).is_ok() {
+        if self.added_dates.binary_search(&yyyymmdd).is_ok() {
             return true;
         }
         self.start_date > 0
-            && ymd >= self.start_date
-            && ymd <= self.end_date
+            && yyyymmdd >= self.start_date
+            && yyyymmdd <= self.end_date
             && (self.weekday_mask & (1u8 << date.weekday_from_monday())) != 0
     }
 }
@@ -208,38 +217,43 @@ impl ScheduleStore {
 
         let mut compact_groups: Vec<Vec<CompactDeparture>> = Vec::with_capacity(groups.len());
         for group in groups {
-            let mut cg: Vec<CompactDeparture> = Vec::with_capacity(group.len());
-            for d in group {
+            let mut compact_group: Vec<CompactDeparture> = Vec::with_capacity(group.len());
+            for departure in group {
                 let meta = TripMeta {
-                    feed_id: d.feed_id,
-                    service_id: d.service_id,
-                    trip_id: strings.intern(&d.trip_id),
-                    route_id: d.route_id,
-                    route_short_name: strings.intern(&d.route_short_name),
-                    headsign: strings.intern(&d.headsign),
-                    mode: d.mode,
+                    feed_id: departure.feed_id,
+                    service_id: departure.service_id,
+                    trip_id: strings.intern(&departure.trip_id),
+                    route_id: departure.route_id,
+                    route_short_name: strings.intern(&departure.route_short_name),
+                    headsign: strings.intern(&departure.headsign),
+                    mode: departure.mode,
                 };
-                let trip_idx = *trip_dedup.entry(meta).or_insert_with(|| {
-                    let idx = trips.len() as u32;
+                let trip_index = *trip_dedup.entry(meta).or_insert_with(|| {
+                    let index = trips.len() as u32;
                     trips.push(meta);
-                    idx
+                    index
                 });
 
-                let platform_code = d
+                let platform_code = departure
                     .platform_code
                     .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .and_then(|pc| NonZeroU16::new((platform_codes.intern(pc).0 + 1).min(u16::MAX as u32) as u16));
-                let dwell_sec = d.departure_sec.saturating_sub(d.arrival_sec).min(u16::MAX as u32) as u16;
-                cg.push(CompactDeparture {
-                    trip_idx,
-                    departure_sec: d.departure_sec,
+                    .filter(|code| !code.is_empty())
+                    .and_then(|code| {
+                        NonZeroU16::new((platform_codes.intern(code).0 + 1).min(u16::MAX as u32) as u16)
+                    });
+                let dwell_sec = departure
+                    .departure_sec
+                    .saturating_sub(departure.arrival_sec)
+                    .min(u16::MAX as u32) as u16;
+                compact_group.push(CompactDeparture {
+                    trip_idx: trip_index,
+                    departure_sec: departure.departure_sec,
                     dwell_sec,
                     platform_code,
                 });
             }
-            cg.sort_unstable_by_key(|d| d.departure_sec);
-            compact_groups.push(cg);
+            compact_group.sort_unstable_by_key(|compact_departure| compact_departure.departure_sec);
+            compact_groups.push(compact_group);
         }
 
         Self {
@@ -251,24 +265,24 @@ impl ScheduleStore {
         }
     }
 
-    fn materialize(&self, cd: CompactDeparture, sub_day: bool) -> Departure {
-        let t = self.trips[cd.trip_idx as usize];
-        let departure_sec = if sub_day {
-            cd.departure_sec.saturating_sub(86_400)
+    fn materialize(&self, compact_departure: CompactDeparture, subtract_day: bool) -> Departure {
+        let trip = self.trips[compact_departure.trip_idx as usize];
+        let departure_sec = if subtract_day {
+            compact_departure.departure_sec.saturating_sub(86_400)
         } else {
-            cd.departure_sec
+            compact_departure.departure_sec
         };
         Departure {
-            feed_id: t.feed_id,
-            service_id: t.service_id,
-            trip_id: self.strings.get(t.trip_id).to_string(),
-            route_id: t.route_id,
-            route_short_name: self.strings.get(t.route_short_name).to_string(),
-            headsign: self.strings.get(t.headsign).to_string(),
-            mode: t.mode,
+            feed_id: trip.feed_id,
+            service_id: trip.service_id,
+            trip_id: self.strings.get(trip.trip_id).to_string(),
+            route_id: trip.route_id,
+            route_short_name: self.strings.get(trip.route_short_name).to_string(),
+            headsign: self.strings.get(trip.headsign).to_string(),
+            mode: trip.mode,
             departure_sec,
-            arrival_sec: departure_sec.saturating_sub(cd.dwell_sec as u32),
-            platform_code: cd
+            arrival_sec: departure_sec.saturating_sub(compact_departure.dwell_sec as u32),
+            platform_code: compact_departure
                 .platform_code
                 .map(|id| self.platform_codes.get(StrId((id.get() - 1) as u32)).to_string()),
         }
@@ -286,22 +300,22 @@ impl ScheduleStore {
 
     /// Returns `(min_yyyymmdd, max_yyyymmdd)` across all loaded service calendars, if any.
     pub fn date_range(&self) -> Option<(u32, u32)> {
-        let mut min_d = u32::MAX;
-        let mut max_d = 0u32;
-        for c in self.calendars.iter() {
-            if c.start_date > 0 {
-                min_d = min_d.min(c.start_date);
-                max_d = max_d.max(c.end_date);
+        let mut min_date = u32::MAX;
+        let mut max_date = 0u32;
+        for calendar in self.calendars.iter() {
+            if calendar.start_date > 0 {
+                min_date = min_date.min(calendar.start_date);
+                max_date = max_date.max(calendar.end_date);
             }
-            if let Some(&first) = c.added_dates.first() {
-                min_d = min_d.min(first);
+            if let Some(&first) = calendar.added_dates.first() {
+                min_date = min_date.min(first);
             }
-            if let Some(&last) = c.added_dates.last() {
-                max_d = max_d.max(last);
+            if let Some(&last) = calendar.added_dates.last() {
+                max_date = max_date.max(last);
             }
         }
-        if min_d <= max_d && max_d > 0 {
-            Some((min_d, max_d))
+        if min_date <= max_date && max_date > 0 {
+            Some((min_date, max_date))
         } else {
             None
         }
@@ -314,7 +328,7 @@ impl ScheduleStore {
         }
         self.calendars
             .get(service_id as usize)
-            .is_some_and(|c| c.is_active_on(date))
+            .is_some_and(|calendar| calendar.is_active_on(date))
     }
 
     /// Returns up to `limit` departures at `stop_id` on `date` within `[from_sec, from_sec + window_sec]`,
@@ -336,16 +350,16 @@ impl ScheduleStore {
 
         // 1. Yesterday's active overnight trips (`>= 86400s`, e.g. `24:25:00` = `00:25` today)
         let prev_date = date.prev_day();
-        let y_from = from_sec.saturating_add(86_400);
-        let y_end = end_sec.saturating_add(86_400);
-        let start = slice.partition_point(|d| d.departure_sec < y_from);
-        for &d in &slice[start..] {
-            if d.departure_sec > y_end {
+        let yesterday_from = from_sec.saturating_add(86_400);
+        let yesterday_end = end_sec.saturating_add(86_400);
+        let start = slice.partition_point(|departure| departure.departure_sec < yesterday_from);
+        for &departure in &slice[start..] {
+            if departure.departure_sec > yesterday_end {
                 break;
             }
-            let service_id = self.trips[d.trip_idx as usize].service_id;
+            let service_id = self.trips[departure.trip_idx as usize].service_id;
             if self.service_active(service_id, prev_date) {
-                results.push(self.materialize(d, true));
+                results.push(self.materialize(departure, true));
                 if results.len() >= limit {
                     break;
                 }
@@ -353,21 +367,21 @@ impl ScheduleStore {
         }
 
         // 2. Today's active services in `[from_sec, end_sec]`
-        let start = slice.partition_point(|d| d.departure_sec < from_sec);
-        for &d in &slice[start..] {
-            if d.departure_sec > end_sec {
+        let start = slice.partition_point(|departure| departure.departure_sec < from_sec);
+        for &departure in &slice[start..] {
+            if departure.departure_sec > end_sec {
                 break;
             }
-            let service_id = self.trips[d.trip_idx as usize].service_id;
+            let service_id = self.trips[departure.trip_idx as usize].service_id;
             if self.service_active(service_id, date) {
-                results.push(self.materialize(d, false));
+                results.push(self.materialize(departure, false));
                 if results.len() >= limit * 2 {
                     break;
                 }
             }
         }
 
-        results.sort_unstable_by_key(|d| d.departure_sec);
+        results.sort_unstable_by_key(|departure| departure.departure_sec);
         results.truncate(limit);
         results
     }
@@ -391,9 +405,9 @@ mod tests {
         assert_eq!(mar1_2024.weekday_from_monday(), 4); // Friday
 
         // 2026-12-17 is Thursday (3 from Monday)
-        let d = CalendarDate::new(2026, 12, 17).unwrap();
-        assert_eq!(d.to_yyyymmdd(), 20261217);
-        assert_eq!(CalendarDate::from_yyyymmdd(20261217), Some(d));
-        assert_eq!(d.weekday_from_monday(), 3);
+        let date = CalendarDate::new(2026, 12, 17).unwrap();
+        assert_eq!(date.to_yyyymmdd(), 20261217);
+        assert_eq!(CalendarDate::from_yyyymmdd(20261217), Some(date));
+        assert_eq!(date.weekday_from_monday(), 3);
     }
 }

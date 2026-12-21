@@ -14,8 +14,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 ///
 /// The OSM Wiki recommends `-5..=5`, though values outside that range occasionally appear;
 /// `i8` (`-128..=127`) accepts both standard and out-of-range integers as well as leading `+` signs.
-pub fn parse_osm_layer(s: &str) -> Option<i8> {
-    s.trim().parse::<i8>().ok()
+pub fn parse_osm_layer(raw: &str) -> Option<i8> {
+    raw.trim().parse::<i8>().ok()
 }
 
 macro_rules! osm_open_enum {
@@ -56,7 +56,7 @@ macro_rules! osm_open_enum {
             pub fn as_str(&self) -> &str {
                 match self {
                     $(Self::$variant => $str_val,)+
-                    Self::Other(s) => s.as_str(),
+                    Self::Other(value) => value.as_str(),
                 }
             }
         }
@@ -75,8 +75,8 @@ macro_rules! osm_open_enum {
 
         impl<'de> Deserialize<'de> for $name {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let s = String::deserialize(deserializer)?;
-                Ok(Self::from_osm(&s))
+                let value = String::deserialize(deserializer)?;
+                Ok(Self::from_osm(&value))
             }
         }
     };

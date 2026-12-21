@@ -48,12 +48,16 @@ impl RouteRegistryBuilder {
         self.route_refs.iter().map(Vec::len).sum()
     }
 
-    pub fn get_or_insert_junction(&mut self, osm_node_id: i64, pt: [f64; 2]) -> JunctionId {
+    pub fn get_or_insert_junction(&mut self, osm_node_id: i64, point: [f64; 2]) -> JunctionId {
         if let Some(&id) = self.osm_to_junction.get(&osm_node_id) {
             return id;
         }
         let id = JunctionId(self.junctions.len() as u32);
-        self.junctions.push(JunctionNode { id, osm_node_id, pt });
+        self.junctions.push(JunctionNode {
+            id,
+            osm_node_id,
+            point,
+        });
         self.osm_to_junction.insert(osm_node_id, id);
         id
     }
@@ -90,20 +94,20 @@ impl RouteRegistryBuilder {
     /// when another feed/pattern traverses the exact same `(mode, segments)` corridor.
     pub fn upsert_route(
         &mut self,
-        mut rec: RouteRecord,
+        mut record: RouteRecord,
         gtfs_ref: GtfsRouteRef,
         segments: Vec<SegmentId>,
         stops: Vec<CanonicalStopId>,
     ) -> (RouteId, bool) {
-        let key = (rec.mode, segments.clone());
+        let key = (record.mode, segments.clone());
         if let Some(&existing_id) = self.corridor_to_route.get(&key) {
             self.link_gtfs_route(existing_id, gtfs_ref);
             return (existing_id, false);
         }
         let id = RouteId(self.routes.len() as u32);
-        rec.id = id;
+        record.id = id;
         self.corridor_to_route.insert(key, id);
-        self.routes.push(rec);
+        self.routes.push(record);
         self.route_refs.push(vec![gtfs_ref]);
         self.route_segments.push(segments);
         self.route_stops.push(stops);
@@ -112,10 +116,10 @@ impl RouteRegistryBuilder {
 
     pub fn link_gtfs_route(&mut self, id: RouteId, gtfs_ref: GtfsRouteRef) {
         let list = &mut self.route_refs[id.0 as usize];
-        if !list.iter().any(|r| {
-            r.feed == gtfs_ref.feed
-                && r.gtfs_route_id == gtfs_ref.gtfs_route_id
-                && r.gtfs_shape_id == gtfs_ref.gtfs_shape_id
+        if !list.iter().any(|existing_ref| {
+            existing_ref.feed == gtfs_ref.feed
+                && existing_ref.gtfs_route_id == gtfs_ref.gtfs_route_id
+                && existing_ref.gtfs_shape_id == gtfs_ref.gtfs_shape_id
         }) {
             list.push(gtfs_ref);
         }
@@ -129,21 +133,21 @@ impl RouteRegistryBuilder {
         let mut segment_routes: Vec<Vec<RouteId>> = vec![Vec::new(); self.segments.len()];
         let mut stop_routes: Vec<Vec<RouteId>> = vec![Vec::new(); stop_count];
 
-        for (ri, segs) in self.route_segments.iter().enumerate() {
-            let rid = RouteId(ri as u32);
-            for s in segs {
-                let list = &mut segment_routes[s.0 as usize];
-                if list.last() != Some(&rid) {
-                    list.push(rid);
+        for (route_index, segments) in self.route_segments.iter().enumerate() {
+            let route_id = RouteId(route_index as u32);
+            for segment_id in segments {
+                let list = &mut segment_routes[segment_id.0 as usize];
+                if list.last() != Some(&route_id) {
+                    list.push(route_id);
                 }
             }
         }
-        for (ri, stops) in self.route_stops.iter().enumerate() {
-            let rid = RouteId(ri as u32);
-            for c in stops {
-                if let Some(list) = stop_routes.get_mut(c.0 as usize) {
-                    if !list.contains(&rid) {
-                        list.push(rid);
+        for (route_index, stops) in self.route_stops.iter().enumerate() {
+            let route_id = RouteId(route_index as u32);
+            for stop_id in stops {
+                if let Some(list) = stop_routes.get_mut(stop_id.0 as usize) {
+                    if !list.contains(&route_id) {
+                        list.push(route_id);
                     }
                 }
             }
@@ -151,13 +155,13 @@ impl RouteRegistryBuilder {
 
         let mut gtfs_route_index: Vec<((FeedId, String), RouteId)> = Vec::new();
         let mut short_name_index: Vec<(String, RouteId)> = Vec::new();
-        for (ri, refs) in self.route_refs.iter().enumerate() {
-            let rid = RouteId(ri as u32);
-            for r in refs {
-                gtfs_route_index.push(((r.feed, r.gtfs_route_id.clone()), rid));
-                let norm = r.route_short_name.trim().to_lowercase();
-                if !norm.is_empty() {
-                    short_name_index.push((norm, rid));
+        for (route_index, refs) in self.route_refs.iter().enumerate() {
+            let route_id = RouteId(route_index as u32);
+            for gtfs_ref in refs {
+                gtfs_route_index.push(((gtfs_ref.feed, gtfs_ref.gtfs_route_id.clone()), route_id));
+                let normalized = gtfs_ref.route_short_name.trim().to_lowercase();
+                if !normalized.is_empty() {
+                    short_name_index.push((normalized, route_id));
                 }
             }
         }

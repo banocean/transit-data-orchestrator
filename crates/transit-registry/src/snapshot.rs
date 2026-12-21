@@ -19,19 +19,19 @@ const RKYV_MAGIC: &[u8; 4] = b"TRKV";
 const RKYV_HEADER_LEN: usize = 16;
 
 fn now_utc_rfc3339() -> String {
-    let secs = SystemTime::now()
+    let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|duration| duration.as_secs())
         .unwrap_or(0);
-    let days = (secs / 86_400) as i64;
-    let rem = secs % 86_400;
-    let h = rem / 3600;
-    let m = (rem % 3600) / 60;
-    let s = rem % 60;
-    let d = CalendarDate::from_days_since_epoch(days);
+    let days = (seconds / 86_400) as i64;
+    let remaining = seconds % 86_400;
+    let hours = remaining / 3600;
+    let minutes = (remaining % 3600) / 60;
+    let second = remaining % 60;
+    let date = CalendarDate::from_days_since_epoch(days);
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        d.year, d.month, d.day, h, m, s
+        date.year, date.month, date.day, hours, minutes, second
     )
 }
 
@@ -64,14 +64,21 @@ impl TransitSnapshot {
             }
         }
 
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let extension = path
+            .extension()
+            .and_then(|ext_os| ext_os.to_str())
+            .unwrap_or("");
         let part_path = path.with_extension(format!(
             "{}.part",
-            if ext.is_empty() { "tmp" } else { ext }
+            if extension.is_empty() {
+                "tmp"
+            } else {
+                extension
+            }
         ));
 
         let payload = rkyv::to_bytes::<RkyvError>(self)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
         let mut header = [0u8; RKYV_HEADER_LEN];
         header[0..4].copy_from_slice(RKYV_MAGIC);
         header[4..8].copy_from_slice(&self.schema_version.to_le_bytes());
@@ -113,18 +120,18 @@ impl TransitSnapshot {
 
         let file_len = file.metadata()?.len() as usize;
         let payload_len = file_len.saturating_sub(RKYV_HEADER_LEN);
-        let mut buf = AlignedVec::<16>::with_capacity(payload_len);
+        let mut buffer = AlignedVec::<16>::with_capacity(payload_len);
         let mut raw = Vec::with_capacity(payload_len);
         file.read_to_end(&mut raw)?;
-        buf.extend_from_slice(&raw);
-        Ok(buf)
+        buffer.extend_from_slice(&raw);
+        Ok(buffer)
     }
 
     /// Loads and deserializes an exported `.rkyv` snapshot.
     pub fn load(path: impl AsRef<Path>) -> io::Result<Self> {
-        let buf = Self::load_rkyv_bytes(path)?;
-        rkyv::from_bytes::<Self, RkyvError>(&buf)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
+        let buffer = Self::load_rkyv_bytes(path)?;
+        rkyv::from_bytes::<Self, RkyvError>(&buffer)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
     }
 }
 
@@ -136,7 +143,7 @@ mod tests {
 
     fn sample_snapshot() -> TransitSnapshot {
         let mut builder = TransitRegistryBuilder::new();
-        let fid = builder.register_feed("demo");
+        let feed_id = builder.register_feed("demo");
         let registry = builder.finalize();
         let schedules = ScheduleStore::from_grouped(
             vec![ServiceCalendar {
@@ -148,7 +155,7 @@ mod tests {
                 removed_dates: vec![],
             }],
             vec![vec![Departure {
-                feed_id: fid,
+                feed_id,
                 service_id: 0,
                 trip_id: "trip_1".to_string(),
                 route_id: None,
@@ -165,21 +172,22 @@ mod tests {
 
     #[test]
     fn roundtrip_rkyv_and_zero_copy_access() {
-        let snap = sample_snapshot();
-        let dir = std::env::temp_dir().join(format!("transit_snap_rkyv_{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("test_snapshot.rkyv");
+        let snapshot = sample_snapshot();
+        let temp_dir =
+            std::env::temp_dir().join(format!("transit_snap_rkyv_{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let snapshot_path = temp_dir.join("test_snapshot.rkyv");
 
-        let bytes = snap.save(&p).unwrap();
+        let bytes = snapshot.save(&snapshot_path).unwrap();
         assert!(bytes > RKYV_HEADER_LEN as u64);
 
         // Zero-copy archived access check
-        let aligned = TransitSnapshot::load_rkyv_bytes(&p).unwrap();
+        let aligned = TransitSnapshot::load_rkyv_bytes(&snapshot_path).unwrap();
         let archived = rkyv::access::<ArchivedTransitSnapshot, RkyvError>(&aligned).unwrap();
         assert_eq!(archived.schema_version.to_native(), SNAPSHOT_SCHEMA_VERSION);
 
         // Full deserialize check
-        let loaded = TransitSnapshot::load(&p).unwrap();
+        let loaded = TransitSnapshot::load(&snapshot_path).unwrap();
         assert_eq!(loaded.schema_version, SNAPSHOT_SCHEMA_VERSION);
         assert_eq!(loaded.registry.feeds(), &["demo".to_string()]);
         assert_eq!(loaded.schedules.calendar_count(), 1);
@@ -187,15 +195,15 @@ mod tests {
         assert_eq!(loaded.schedules.date_range(), Some((20260101, 20261231)));
 
         // Version mismatch check
-        let mut bad = snap;
-        bad.schema_version = SNAPSHOT_SCHEMA_VERSION + 99;
-        let p_bad = dir.join("bad_ver.rkyv");
-        bad.save(&p_bad).unwrap();
-        let err = TransitSnapshot::load(&p_bad).unwrap_err();
-        assert!(err.to_string().contains("schema version mismatch"));
+        let mut bad_snapshot = snapshot;
+        bad_snapshot.schema_version = SNAPSHOT_SCHEMA_VERSION + 99;
+        let bad_path = temp_dir.join("bad_ver.rkyv");
+        bad_snapshot.save(&bad_path).unwrap();
+        let error = TransitSnapshot::load(&bad_path).unwrap_err();
+        assert!(error.to_string().contains("schema version mismatch"));
 
-        let _ = fs::remove_file(&p);
-        let _ = fs::remove_file(&p_bad);
-        let _ = fs::remove_dir(&dir);
+        let _ = fs::remove_file(&snapshot_path);
+        let _ = fs::remove_file(&bad_path);
+        let _ = fs::remove_dir(&temp_dir);
     }
 }

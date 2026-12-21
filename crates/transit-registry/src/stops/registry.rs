@@ -97,11 +97,11 @@ impl StopRegistry {
     pub fn ids_by_stable(&self, stable_id: u64) -> Vec<CanonicalStopId> {
         let start = self
             .stable_index
-            .partition_point(|&(sid, _)| sid < stable_id);
+            .partition_point(|&(entry_stable_id, _)| entry_stable_id < stable_id);
         self.stable_index[start..]
             .iter()
-            .take_while(|&&(sid, _)| sid == stable_id)
-            .map(|&(_, cid)| cid)
+            .take_while(|&&(entry_stable_id, _)| entry_stable_id == stable_id)
+            .map(|&(_, stop_id)| stop_id)
             .collect()
     }
 
@@ -111,15 +111,20 @@ impl StopRegistry {
 
     /// Runtime GTFS-RT lookup: `(FeedId, gtfs_stop_id) -> all matching CanonicalStopId`s.
     pub fn ids_by_gtfs(&self, feed: FeedId, gtfs_stop_id: &str) -> Vec<CanonicalStopId> {
-        let start = self.gtfs_index.partition_point(|((f, s), _)| {
-            f.cmp(&feed)
-                .then_with(|| s.as_str().cmp(gtfs_stop_id))
-                .is_lt()
-        });
+        let start = self
+            .gtfs_index
+            .partition_point(|((entry_feed, entry_stop_id), _)| {
+                entry_feed
+                    .cmp(&feed)
+                    .then_with(|| entry_stop_id.as_str().cmp(gtfs_stop_id))
+                    .is_lt()
+            });
         self.gtfs_index[start..]
             .iter()
-            .take_while(|((f, s), _)| *f == feed && s.as_str() == gtfs_stop_id)
-            .map(|&(_, cid)| cid)
+            .take_while(|((entry_feed, entry_stop_id), _)| {
+                *entry_feed == feed && entry_stop_id.as_str() == gtfs_stop_id
+            })
+            .map(|&(_, stop_id)| stop_id)
             .collect()
     }
 
@@ -132,23 +137,25 @@ impl StopRegistry {
     }
 
     pub fn ids_by_osm(&self, osm_id: OsmId) -> Vec<CanonicalStopId> {
-        let start = self.osm_index.partition_point(|(oid, _)| *oid < osm_id);
+        let start = self
+            .osm_index
+            .partition_point(|(entry_osm_id, _)| *entry_osm_id < osm_id);
         self.osm_index[start..]
             .iter()
-            .take_while(|(oid, _)| *oid == osm_id)
-            .map(|&(_, cid)| cid)
+            .take_while(|(entry_osm_id, _)| *entry_osm_id == osm_id)
+            .map(|&(_, stop_id)| stop_id)
             .collect()
     }
 
     pub fn ids_by_alias(&self, alias: &str) -> Vec<CanonicalStopId> {
-        let norm = alias.trim().to_lowercase();
+        let normalized = alias.trim().to_lowercase();
         let start = self
             .alias_index
-            .partition_point(|(a, _)| a.as_str() < norm.as_str());
+            .partition_point(|(entry_alias, _)| entry_alias.as_str() < normalized.as_str());
         self.alias_index[start..]
             .iter()
-            .take_while(|(a, _)| a.as_str() == norm.as_str())
-            .map(|&(_, cid)| cid)
+            .take_while(|(entry_alias, _)| entry_alias.as_str() == normalized.as_str())
+            .map(|&(_, stop_id)| stop_id)
             .collect()
     }
 }
