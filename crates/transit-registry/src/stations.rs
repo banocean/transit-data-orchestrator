@@ -121,7 +121,7 @@ pub struct StationTrack {
     /// OSM IDs of platforms adjacent to this track.
     pub platform_osm_ids: Vec<i64>,
     /// Track centerline coordinates as `[[lon, lat], ...]`.
-    pub coordinates: Vec<Vec<f64>>,
+    pub coordinates: Vec<[f64; 2]>,
 }
 
 /// A canonical transit station grouping platforms, stops, buildings, passages, and exits.
