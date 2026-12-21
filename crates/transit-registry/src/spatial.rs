@@ -82,7 +82,7 @@ pub fn simplify_polyline(points: &[[f64; 2]], tolerance_meters: f64) -> Vec<[f64
         let mut max_distance = 0.0f64;
         let mut max_index = start;
         for (index, &point) in points.iter().enumerate().take(end).skip(start + 1) {
-            let distance = point_to_seg_dist_m(point, start_point, end_point);
+            let distance = point_to_segment_dist_m(point, start_point, end_point);
             if distance > max_distance {
                 max_distance = distance;
                 max_index = index;
@@ -102,7 +102,7 @@ pub fn simplify_polyline(points: &[[f64; 2]], tolerance_meters: f64) -> Vec<[f64
         .collect()
 }
 
-fn point_to_seg_dist_m(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+fn point_to_segment_dist_m(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let cos_lat = ((a[1] + b[1]) * 0.5 * std::f64::consts::PI / 180.0).cos();
     let (a_x, a_y) = (a[0] * cos_lat, a[1]);
     let (b_x, b_y) = (b[0] * cos_lat, b[1]);

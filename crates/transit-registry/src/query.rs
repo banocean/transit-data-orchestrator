@@ -76,21 +76,21 @@ pub struct StationDetail {
 /// Transport-agnostic query endpoints over a finalized `&TransitRegistry`
 /// (ready to mount behind Axum/Actix/gRPC handlers without touching registry internals).
 pub struct QueryApi<'a> {
-    reg: &'a TransitRegistry,
+    registry: &'a TransitRegistry,
 }
 
 impl<'a> QueryApi<'a> {
     pub fn new(registry: &'a TransitRegistry) -> Self {
-        Self { reg: registry }
+        Self { registry }
     }
 
     fn feed_names_for_stop(&self, id: CanonicalStopId) -> Vec<String> {
         let mut names: Vec<String> = self
-            .reg
+            .registry
             .stops
             .gtfs_refs(id)
             .iter()
-            .filter_map(|gtfs_ref| self.reg.feed_name(gtfs_ref.feed).map(str::to_string))
+            .filter_map(|gtfs_ref| self.registry.feed_name(gtfs_ref.feed).map(str::to_string))
             .collect();
         names.sort_unstable();
         names.dedup();
@@ -99,11 +99,11 @@ impl<'a> QueryApi<'a> {
 
     fn feed_names_for_route(&self, id: RouteId) -> Vec<String> {
         let mut names: Vec<String> = self
-            .reg
+            .registry
             .routes
             .gtfs_refs(id)
             .iter()
-            .filter_map(|gtfs_ref| self.reg.feed_name(gtfs_ref.feed).map(str::to_string))
+            .filter_map(|gtfs_ref| self.registry.feed_name(gtfs_ref.feed).map(str::to_string))
             .collect();
         names.sort_unstable();
         names.dedup();
@@ -111,7 +111,7 @@ impl<'a> QueryApi<'a> {
     }
 
     fn stop_summary(&self, id: CanonicalStopId) -> Option<StopSummary> {
-        let stop = self.reg.stops.get(id)?;
+        let stop = self.registry.stops.get(id)?;
         Some(StopSummary {
             id: stop.id,
             display_name: stop.display_name.clone(),
@@ -124,21 +124,21 @@ impl<'a> QueryApi<'a> {
     }
 
     fn route_summary(&self, id: RouteId) -> Option<RouteSummary> {
-        let route = self.reg.routes.route(id)?;
+        let route = self.registry.routes.route(id)?;
         Some(RouteSummary {
             id: route.id,
             mode: route.mode,
             display_name: route.display_name.clone(),
             headsign: route.headsign.clone(),
-            stop_count: self.reg.routes.route_stops(id).len(),
-            segment_count: self.reg.routes.route_segments(id).len(),
+            stop_count: self.registry.routes.route_stops(id).len(),
+            segment_count: self.registry.routes.route_segments(id).len(),
             feeds: self.feed_names_for_route(id),
         })
     }
 
     /// `GET /stops/:id`
     pub fn get_stop(&self, id: CanonicalStopId) -> Option<StopDetail> {
-        let stop = self.reg.stops.get(id)?;
+        let stop = self.registry.stops.get(id)?;
         Some(StopDetail {
             id: stop.id,
             display_name: stop.display_name.clone(),
@@ -148,23 +148,23 @@ impl<'a> QueryApi<'a> {
             point: stop.point,
             placement: stop.placement,
             station_id: stop.station_id,
-            platform_ids: self.reg.stops.platform_ids(id).to_vec(),
-            aliases: self.reg.stops.aliases(id).to_vec(),
-            gtfs_refs: self.reg.stops.gtfs_refs(id).to_vec(),
-            connected_stop_ids: self.reg.stops.connected(id).to_vec(),
-            route_ids: self.reg.routes.routes_for_stop(id).to_vec(),
+            platform_ids: self.registry.stops.platform_ids(id).to_vec(),
+            aliases: self.registry.stops.aliases(id).to_vec(),
+            gtfs_refs: self.registry.stops.gtfs_refs(id).to_vec(),
+            connected_stop_ids: self.registry.stops.connected(id).to_vec(),
+            route_ids: self.registry.routes.routes_for_stop(id).to_vec(),
         })
     }
 
     /// `GET /feeds/:feed_id/stops/:gtfs_stop_id`
     pub fn get_stop_by_gtfs(&self, feed: FeedId, gtfs_stop_id: &str) -> Option<StopDetail> {
-        let id = self.reg.stops.id_by_gtfs(feed, gtfs_stop_id)?;
+        let id = self.registry.stops.id_by_gtfs(feed, gtfs_stop_id)?;
         self.get_stop(id)
     }
 
     /// `GET /stops/search?q=...&limit=...`
     pub fn search_stops(&self, query: &str, limit: usize) -> Vec<StopSummary> {
-        let exact = self.reg.stops.ids_by_alias(query);
+        let exact = self.registry.stops.ids_by_alias(query);
         if !exact.is_empty() {
             return exact
                 .into_iter()
@@ -176,14 +176,14 @@ impl<'a> QueryApi<'a> {
         if normalized_query.is_empty() {
             return Vec::new();
         }
-        self.reg
+        self.registry
             .stops
             .as_slice()
             .iter()
             .filter(|stop| {
                 stop.display_name.to_lowercase().contains(&normalized_query)
                     || self
-                        .reg
+                        .registry
                         .stops
                         .aliases(stop.id)
                         .iter()
@@ -196,7 +196,7 @@ impl<'a> QueryApi<'a> {
 
     /// `GET /stops/:id/routes`
     pub fn get_routes_for_stop(&self, id: CanonicalStopId) -> Vec<RouteSummary> {
-        self.reg
+        self.registry
             .routes
             .routes_for_stop(id)
             .iter()
@@ -210,13 +210,13 @@ impl<'a> QueryApi<'a> {
         short_name: &str,
         mode_filter: Option<TransitMode>,
     ) -> Vec<RouteSummary> {
-        self.reg
+        self.registry
             .routes
             .routes_by_short_name(short_name)
             .into_iter()
             .filter(|&route_id| {
                 mode_filter.is_none_or(|mode| {
-                    self.reg
+                    self.registry
                         .routes
                         .route(route_id)
                         .is_some_and(|route| route.mode == mode)
@@ -228,9 +228,9 @@ impl<'a> QueryApi<'a> {
 
     /// `GET /routes/:id` (includes Bezier-smoothed geometry + ordered canonical stops)
     pub fn get_route(&self, id: RouteId) -> Option<RouteDetail> {
-        let route = self.reg.routes.route(id)?;
+        let route = self.registry.routes.route(id)?;
         let stops = self
-            .reg
+            .registry
             .routes
             .route_stops(id)
             .iter()
@@ -242,9 +242,9 @@ impl<'a> QueryApi<'a> {
             display_name: route.display_name.clone(),
             headsign: route.headsign.clone(),
             osm_names: route.osm_names.clone(),
-            gtfs_refs: self.reg.routes.gtfs_refs(id).to_vec(),
+            gtfs_refs: self.registry.routes.gtfs_refs(id).to_vec(),
             stops,
-            coordinates: self.reg.routes.reconstruct_route_coords(id),
+            coordinates: self.registry.routes.reconstruct_route_coords(id),
             snap_failures: route.snap_failures,
             route_gaps: route.route_gaps,
         })
@@ -252,41 +252,41 @@ impl<'a> QueryApi<'a> {
 
     /// `GET /stations/:id` (full station anatomy: stops, platforms, buildings, passages, exits)
     pub fn get_station(&self, id: StationId) -> Option<StationDetail> {
-        let station = self.reg.stations.get(id)?;
+        let station = self.registry.stations.get(id)?;
         let stops = self
-            .reg
+            .registry
             .stations
             .stop_ids(id)
             .iter()
             .filter_map(|&stop_id| self.stop_summary(stop_id))
             .collect();
         let platforms = self
-            .reg
+            .registry
             .stations
             .platform_ids(id)
             .iter()
-            .filter_map(|&platform_id| self.reg.platforms.get(platform_id).cloned())
+            .filter_map(|&platform_id| self.registry.platforms.get(platform_id).cloned())
             .collect();
         let buildings = self
-            .reg
+            .registry
             .stations
             .building_indices(id)
             .iter()
-            .filter_map(|&index| self.reg.stations.buildings().get(index as usize).cloned())
+            .filter_map(|&index| self.registry.stations.buildings().get(index as usize).cloned())
             .collect();
         let passages = self
-            .reg
+            .registry
             .stations
             .passage_indices(id)
             .iter()
-            .filter_map(|&index| self.reg.stations.passages().get(index as usize).cloned())
+            .filter_map(|&index| self.registry.stations.passages().get(index as usize).cloned())
             .collect();
         let exits = self
-            .reg
+            .registry
             .stations
             .exit_indices(id)
             .iter()
-            .filter_map(|&index| self.reg.stations.exits().get(index as usize).cloned())
+            .filter_map(|&index| self.registry.stations.exits().get(index as usize).cloned())
             .collect();
         Some(StationDetail {
             id: station.id,

@@ -66,7 +66,7 @@ impl TransitSnapshot {
 
         let extension = path
             .extension()
-            .and_then(|ext_os| ext_os.to_str())
+            .and_then(|extension_os| extension_os.to_str())
             .unwrap_or("");
         let part_path = path.with_extension(format!(
             "{}.part",

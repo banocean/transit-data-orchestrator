@@ -184,7 +184,7 @@ struct TripMeta {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 struct CompactDeparture {
-    trip_idx: u32,
+    trip_index: u32,
     departure_sec: u32,
     platform_code: Option<NonZeroU32>,
     dwell_sec: u16,
@@ -255,7 +255,7 @@ impl ScheduleStore {
                     .saturating_sub(departure.arrival_sec)
                     .min(u16::MAX as u32) as u16;
                 compact_group.push(CompactDeparture {
-                    trip_idx: trip_index,
+                    trip_index,
                     departure_sec: departure.departure_sec,
                     dwell_sec,
                     platform_code,
@@ -275,7 +275,7 @@ impl ScheduleStore {
     }
 
     fn materialize(&self, compact_departure: CompactDeparture, subtract_day: bool) -> Departure {
-        let trip = self.trips[compact_departure.trip_idx as usize];
+        let trip = self.trips[compact_departure.trip_index as usize];
         let departure_sec = if subtract_day {
             compact_departure.departure_sec.saturating_sub(86_400)
         } else {
@@ -372,7 +372,7 @@ impl ScheduleStore {
             if departure.departure_sec > yesterday_end {
                 break;
             }
-            let service_id = self.trips[departure.trip_idx as usize].service_id;
+            let service_id = self.trips[departure.trip_index as usize].service_id;
             if self.service_active(service_id, prev_date) {
                 results.push(self.materialize(departure, true));
                 if results.len() >= limit {
@@ -387,7 +387,7 @@ impl ScheduleStore {
             if departure.departure_sec > end_sec {
                 break;
             }
-            let service_id = self.trips[departure.trip_idx as usize].service_id;
+            let service_id = self.trips[departure.trip_index as usize].service_id;
             if self.service_active(service_id, date) {
                 results.push(self.materialize(departure, false));
                 if results.len() >= limit * 2 {
