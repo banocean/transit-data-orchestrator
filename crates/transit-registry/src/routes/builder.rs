@@ -115,7 +115,9 @@ impl RouteRegistryBuilder {
     }
 
     pub fn link_gtfs_route(&mut self, id: RouteId, gtfs_ref: GtfsRouteRef) {
-        let list = &mut self.route_refs[id.0 as usize];
+        let Some(list) = self.route_refs.get_mut(id.0 as usize) else {
+            return;
+        };
         if !list.iter().any(|existing_ref| {
             existing_ref.feed == gtfs_ref.feed
                 && existing_ref.gtfs_route_id == gtfs_ref.gtfs_route_id

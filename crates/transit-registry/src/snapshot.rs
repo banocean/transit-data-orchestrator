@@ -10,7 +10,7 @@ use crate::schedules::{CalendarDate, ScheduleStore};
 use crate::TransitRegistry;
 
 /// Increment whenever the serialized structure of `TransitRegistry` or `ScheduleStore` changes.
-pub const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+pub const SNAPSHOT_SCHEMA_VERSION: u32 = 2;
 
 /// 16-byte header prefix for `.rkyv` snapshots:
 /// `[0..4]` magic `"TRKV"`, `[4..8]` little-endian `schema_version`, `[8..16]` zero padding

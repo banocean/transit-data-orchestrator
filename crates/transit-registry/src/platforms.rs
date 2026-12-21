@@ -5,7 +5,7 @@ use std::ops::{BitAnd, BitOr, BitOrAssign};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::osm_tags::{Covered, TactilePaving, VerticalLocation, Wheelchair};
-use crate::{CanonicalStopId, Csr, PlatformId, ShapeGeom, StationId};
+use crate::{CanonicalStopId, Csr, OsmId, PlatformId, ShapeGeom, StationId};
 
 /// Bitfield of transit modes served by a platform, derived from OSM
 /// [Public Transport v2](https://wiki.openstreetmap.org/wiki/Public_transport)
@@ -244,11 +244,23 @@ pub struct PlatformRecord {
     pub track_way_ids: Vec<i64>,
 }
 
+impl PlatformRecord {
+    /// Returns the typed [`OsmId`] distinguishing ways from multipolygon relations.
+    #[inline]
+    pub fn osm_key(&self) -> OsmId {
+        if self.from_relation {
+            OsmId::Relation(self.osm_id)
+        } else {
+            OsmId::Way(self.osm_id)
+        }
+    }
+}
+
 /// Mutable platform registry builder.
 pub struct PlatformRegistryBuilder {
     platforms: Vec<PlatformRecord>,
     platform_stops: Vec<Vec<CanonicalStopId>>,
-    osm_to_platform: HashMap<i64, PlatformId>,
+    osm_to_platform: HashMap<OsmId, PlatformId>,
 }
 
 impl PlatformRegistryBuilder {
@@ -271,15 +283,16 @@ impl PlatformRegistryBuilder {
     pub fn insert(&mut self, mut record: PlatformRecord) -> PlatformId {
         let id = PlatformId(self.platforms.len() as u32);
         record.id = id;
-        self.osm_to_platform.insert(record.osm_id, id);
+        self.osm_to_platform.insert(record.osm_key(), id);
         self.platforms.push(record);
         self.platform_stops.push(Vec::new());
         id
     }
 
     pub fn link_stop(&mut self, platform_id: PlatformId, stop_id: CanonicalStopId) {
-        let list = &mut self.platform_stops[platform_id.0 as usize];
-        if !list.contains(&stop_id) {
+        if let Some(list) = self.platform_stops.get_mut(platform_id.0 as usize)
+            && !list.contains(&stop_id)
+        {
             list.push(stop_id);
         }
     }
@@ -294,8 +307,15 @@ impl PlatformRegistryBuilder {
         self.platforms.get(id.0 as usize)
     }
 
-    pub fn id_by_osm(&self, osm_id: i64) -> Option<PlatformId> {
+    /// Exact lookup by typed [`OsmId`] (distinguishes ways from relations).
+    pub fn id_by_osm_id(&self, osm_id: OsmId) -> Option<PlatformId> {
         self.osm_to_platform.get(&osm_id).copied()
+    }
+
+    /// Lookup by raw numeric OSM ID, checking ways first and then relations.
+    pub fn id_by_osm(&self, osm_id: i64) -> Option<PlatformId> {
+        self.id_by_osm_id(OsmId::Way(osm_id))
+            .or_else(|| self.id_by_osm_id(OsmId::Relation(osm_id)))
     }
 
     pub fn finalize(self, station_count: usize) -> PlatformRegistry {
@@ -314,7 +334,7 @@ impl PlatformRegistryBuilder {
         track_way_index.sort_unstable();
         track_way_index.dedup();
 
-        let mut osm_index: Vec<(i64, PlatformId)> = self.osm_to_platform.into_iter().collect();
+        let mut osm_index: Vec<(OsmId, PlatformId)> = self.osm_to_platform.into_iter().collect();
         osm_index.sort_unstable();
 
         PlatformRegistry {
@@ -340,7 +360,7 @@ pub struct PlatformRegistry {
     platforms: Box<[PlatformRecord]>,
     platform_stops: Csr<CanonicalStopId>,
     station_platforms: Csr<PlatformId>,
-    osm_index: Box<[(i64, PlatformId)]>,
+    osm_index: Box<[(OsmId, PlatformId)]>,
     track_way_index: Box<[(i64, PlatformId)]>,
 }
 
@@ -375,11 +395,18 @@ impl PlatformRegistry {
         self.station_platforms.get(station_id.0 as usize)
     }
 
-    pub fn id_by_osm(&self, osm_id: i64) -> Option<PlatformId> {
+    /// Exact lookup by typed [`OsmId`] (distinguishes ways from relations).
+    pub fn id_by_osm_id(&self, osm_id: OsmId) -> Option<PlatformId> {
         self.osm_index
             .binary_search_by_key(&osm_id, |&(entry_osm_id, _)| entry_osm_id)
             .ok()
             .map(|index| self.osm_index[index].1)
+    }
+
+    /// Lookup by raw numeric OSM ID, checking ways first and then relations.
+    pub fn id_by_osm(&self, osm_id: i64) -> Option<PlatformId> {
+        self.id_by_osm_id(OsmId::Way(osm_id))
+            .or_else(|| self.id_by_osm_id(OsmId::Relation(osm_id)))
     }
 
     pub fn for_track_way(&self, way_id: i64) -> Vec<PlatformId> {

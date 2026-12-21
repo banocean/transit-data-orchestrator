@@ -156,7 +156,8 @@ impl<T> Csr<T> {
         offsets.push(0);
         for group in groups {
             values.extend(group);
-            offsets.push(values.len() as u32);
+            let offset = u32::try_from(values.len()).expect("Csr total values exceeded u32::MAX");
+            offsets.push(offset);
         }
         Self {
             offsets: offsets.into_boxed_slice(),
@@ -207,7 +208,9 @@ impl TransitRegistryBuilder {
         if let Some(&id) = self.feed_name_to_id.get(&name) {
             return id;
         }
-        let id = FeedId(self.feed_names.len() as u16);
+        let id = FeedId(
+            u16::try_from(self.feed_names.len()).expect("FeedId count exceeded u16::MAX"),
+        );
         self.feed_names.push(name.clone());
         self.feed_name_to_id.insert(name, id);
         id

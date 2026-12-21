@@ -153,15 +153,17 @@ impl StopRegistryBuilder {
     }
 
     pub fn link_osm(&mut self, stop_id: CanonicalStopId, osm_id: OsmId) {
-        let list = &mut self.osm_ids[stop_id.0 as usize];
-        if !list.contains(&osm_id) {
+        if let Some(list) = self.osm_ids.get_mut(stop_id.0 as usize)
+            && !list.contains(&osm_id)
+        {
             list.push(osm_id);
         }
     }
 
     pub fn link_platform(&mut self, stop_id: CanonicalStopId, platform_id: PlatformId) {
-        let list = &mut self.platform_ids[stop_id.0 as usize];
-        if !list.contains(&platform_id) {
+        if let Some(list) = self.platform_ids.get_mut(stop_id.0 as usize)
+            && !list.contains(&platform_id)
+        {
             list.push(platform_id);
         }
     }
@@ -171,14 +173,16 @@ impl StopRegistryBuilder {
         if normalized.is_empty() {
             return;
         }
-        let list = &mut self.aliases[stop_id.0 as usize];
-        if !list.contains(&normalized) {
+        if let Some(list) = self.aliases.get_mut(stop_id.0 as usize)
+            && !list.contains(&normalized)
+        {
             list.push(normalized);
         }
     }
 
     pub fn connect(&mut self, a: CanonicalStopId, b: CanonicalStopId) {
-        if a == b {
+        if a == b || (a.0 as usize) >= self.connected.len() || (b.0 as usize) >= self.connected.len()
+        {
             return;
         }
         let a_connected = &mut self.connected[a.0 as usize];

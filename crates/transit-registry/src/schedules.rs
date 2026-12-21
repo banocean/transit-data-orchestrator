@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::num::NonZeroU16;
+use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,9 @@ impl CalendarDate {
     }
 
     pub fn new(year: i32, month: u8, day: u8) -> Option<Self> {
+        if year < 0 {
+            return None;
+        }
         let max_day = Self::days_in_month(year, month);
         if max_day == 0 || day == 0 || day > max_day {
             return None;
@@ -54,7 +57,8 @@ impl CalendarDate {
 
     #[inline]
     pub fn to_yyyymmdd(self) -> u32 {
-        (self.year as u32) * 10_000 + (self.month as u32) * 100 + (self.day as u32)
+        let year = u32::try_from(self.year).unwrap_or(0);
+        year * 10_000 + (self.month as u32) * 100 + (self.day as u32)
     }
 
     /// Days since Unix epoch `1970-01-01` (Howard Hinnant's civil-to-days algorithm).
@@ -176,14 +180,14 @@ struct TripMeta {
     mode: TransitMode,
 }
 
-/// Compact 12-byte `Copy` departure entry stored in CSR order per stop (zero heap strings).
+/// Compact 16-byte `Copy` departure entry stored in CSR order per stop (zero heap strings).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 struct CompactDeparture {
     trip_idx: u32,
     departure_sec: u32,
+    platform_code: Option<NonZeroU32>,
     dwell_sec: u16,
-    platform_code: Option<NonZeroU16>,
 }
 
 /// Finalized, CSR-indexed departure timetable per `CanonicalStopId` + `ServiceCalendar` table.
@@ -209,7 +213,8 @@ impl ScheduleStore {
         }
     }
 
-    pub fn from_grouped(calendars: Vec<ServiceCalendar>, groups: Vec<Vec<Departure>>) -> Self {
+    pub fn from_grouped(mut calendars: Vec<ServiceCalendar>, groups: Vec<Vec<Departure>>) -> Self {
+        calendars.sort_unstable_by_key(|calendar| calendar.service_id);
         let mut strings = StringPoolBuilder::new();
         let mut platform_codes = StringPoolBuilder::new();
         let mut trips: Vec<TripMeta> = Vec::new();
@@ -239,7 +244,11 @@ impl ScheduleStore {
                     .as_deref()
                     .filter(|code| !code.is_empty())
                     .and_then(|code| {
-                        NonZeroU16::new((platform_codes.intern(code).0 + 1).min(u16::MAX as u32) as u16)
+                        platform_codes
+                            .intern(code)
+                            .0
+                            .checked_add(1)
+                            .and_then(NonZeroU32::new)
                     });
                 let dwell_sec = departure
                     .departure_sec
@@ -284,7 +293,7 @@ impl ScheduleStore {
             arrival_sec: departure_sec.saturating_sub(compact_departure.dwell_sec as u32),
             platform_code: compact_departure
                 .platform_code
-                .map(|id| self.platform_codes.get(StrId((id.get() - 1) as u32)).to_string()),
+                .map(|id| self.platform_codes.get(StrId(id.get() - 1)).to_string()),
         }
     }
 
@@ -326,9 +335,15 @@ impl ScheduleStore {
         if self.calendars.is_empty() {
             return true;
         }
+        if let Some(calendar) = self.calendars.get(service_id as usize)
+            && calendar.service_id == service_id
+        {
+            return calendar.is_active_on(date);
+        }
         self.calendars
-            .get(service_id as usize)
-            .is_some_and(|calendar| calendar.is_active_on(date))
+            .binary_search_by_key(&service_id, |calendar| calendar.service_id)
+            .ok()
+            .is_some_and(|index| self.calendars[index].is_active_on(date))
     }
 
     /// Returns up to `limit` departures at `stop_id` on `date` within `[from_sec, from_sec + window_sec]`,

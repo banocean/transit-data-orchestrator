@@ -75,9 +75,13 @@ impl StringPoolBuilder {
         if let Some(&id) = self.dedup.get(text) {
             return id;
         }
-        let id = StrId((self.offsets.len() - 1) as u32);
+        let id = StrId(
+            u32::try_from(self.offsets.len() - 1).expect("StringPool entry count exceeded u32::MAX"),
+        );
         self.data.push_str(text);
-        self.offsets.push(self.data.len() as u32);
+        let end_offset =
+            u32::try_from(self.data.len()).expect("StringPool byte length exceeded u32::MAX");
+        self.offsets.push(end_offset);
         self.dedup.insert(text.to_string(), id);
         id
     }

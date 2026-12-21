@@ -229,27 +229,35 @@ impl StationRegistryBuilder {
     }
 
     pub fn link_building(&mut self, station_id: StationId, index: usize) {
-        self.station_buildings[station_id.0 as usize].push(index as u32);
+        if let Some(list) = self.station_buildings.get_mut(station_id.0 as usize) {
+            list.push(index as u32);
+        }
     }
 
     pub fn link_passage(&mut self, station_id: StationId, index: usize) {
-        self.station_passages[station_id.0 as usize].push(index as u32);
+        if let Some(list) = self.station_passages.get_mut(station_id.0 as usize) {
+            list.push(index as u32);
+        }
     }
 
     pub fn link_exit(&mut self, station_id: StationId, index: usize) {
-        self.station_exits[station_id.0 as usize].push(index as u32);
+        if let Some(list) = self.station_exits.get_mut(station_id.0 as usize) {
+            list.push(index as u32);
+        }
     }
 
     pub fn link_platform(&mut self, station_id: StationId, platform_id: PlatformId) {
-        let list = &mut self.station_platforms[station_id.0 as usize];
-        if !list.contains(&platform_id) {
+        if let Some(list) = self.station_platforms.get_mut(station_id.0 as usize)
+            && !list.contains(&platform_id)
+        {
             list.push(platform_id);
         }
     }
 
     pub fn link_stop(&mut self, station_id: StationId, stop_id: CanonicalStopId) {
-        let list = &mut self.station_stops[station_id.0 as usize];
-        if !list.contains(&stop_id) {
+        if let Some(list) = self.station_stops.get_mut(station_id.0 as usize)
+            && !list.contains(&stop_id)
+        {
             list.push(stop_id);
         }
     }
