@@ -180,12 +180,11 @@ impl<'de> Deserialize<'de> for PlatformModes {
     }
 }
 
-/// Metadata tags for a transit platform, primarily extracted verbatim from
-/// OpenStreetMap (OSM) tags.
+/// Metadata tags for a transit platform, extracted from OpenStreetMap (OSM) tags.
 ///
-/// Most fields are kept as raw `Option<String>` values because OSM tags are
-/// free-form and may contain non-boolean or multi-value entries (e.g.
-/// `level="-1;0"`, `wheelchair="limited"`, `covered="partial"`).
+/// Well-known enums (`location`, `covered`, `wheelchair`, `tactile_paving`) use typed
+/// open enums from [`crate::osm_tags`] that preserve non-standard values in `Other(String)`,
+/// while free-form tags (`name`, `ref_code`, `level`, `surface`) remain `Option<String>`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PlatformTags {
