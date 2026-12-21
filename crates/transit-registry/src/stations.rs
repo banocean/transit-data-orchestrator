@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::osm_tags::{EntranceType, Wheelchair};
+use crate::spatial::dist_m_approx;
 use crate::{CanonicalStopId, Csr, PlatformId, ShapeGeom, StationId, TransitMode, WayDir};
 
 /// Classification of a pedestrian passage within a station.
@@ -133,13 +134,6 @@ pub struct StationRecord {
     pub name: String,
     /// Representative `[lon, lat]` center point of the station.
     pub center: [f64; 2],
-}
-
-fn dist_m_approx(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let lat_rad = (a[1] + b[1]) * 0.5 * std::f64::consts::PI / 180.0;
-    let delta_x = (a[0] - b[0]) * 111_320.0 * lat_rad.cos();
-    let delta_y = (a[1] - b[1]) * 110_540.0;
-    (delta_x * delta_x + delta_y * delta_y).sqrt()
 }
 
 /// Mutable station registry builder.

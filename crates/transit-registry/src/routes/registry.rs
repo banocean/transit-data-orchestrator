@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::spatial::dist_m_approx;
 use crate::{CanonicalStopId, Csr, FeedId, JunctionId, RouteId, SegmentId};
 
 use super::{GtfsRouteRef, JunctionNode, RouteRecord, TrackSegment};
@@ -21,13 +22,6 @@ pub struct RouteRegistry {
     junction_osm_index: Box<[(i64, JunctionId)]>,
 }
 
-fn approx_dist_m(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let lat_rad = (a[1] + b[1]) * 0.5 * std::f64::consts::PI / 180.0;
-    let delta_x = (a[0] - b[0]) * 111_320.0 * lat_rad.cos();
-    let delta_y = (a[1] - b[1]) * 110_540.0;
-    (delta_x * delta_x + delta_y * delta_y).sqrt()
-}
-
 /// Rounds a sharp corner right at a junction seam (`prev -> junction -> next`) using a
 /// sagitta-bounded quadratic Bezier fillet so 3+/4-way intersection turns are also smooth.
 fn append_junction_fillet(
@@ -46,8 +40,8 @@ fn append_junction_fillet(
     let previous_point = output[output.len() - 2];
     let target_point = next_point;
 
-    let distance_prev = approx_dist_m(previous_point, junction_point);
-    let distance_next = approx_dist_m(junction_point, target_point);
+    let distance_prev = dist_m_approx(previous_point, junction_point);
+    let distance_next = dist_m_approx(junction_point, target_point);
     if distance_prev < 1.5 || distance_next < 1.5 {
         if output.last() != Some(&target_point) {
             output.push(target_point);
