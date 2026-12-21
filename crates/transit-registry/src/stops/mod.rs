@@ -8,7 +8,7 @@ use crate::{CanonicalStopId, Csr, FeedId, OsmId, PlatformId, StationId, TransitM
 
 pub use registry::StopRegistry;
 
-/// How a stop's `[lon, lat]` coordinate is configured to be placed and how it was resolved.
+/// How a stop's `[lng, lat]` coordinate is configured to be placed and how it was resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,7 +56,7 @@ pub struct CanonicalStop {
     pub osm_name: Option<String>,
     /// Distinct transit modes serving this stop.
     pub modes: Vec<TransitMode>,
-    /// Snapped stop coordinates `[lon, lat]`.
+    /// Snapped stop coordinates `[lng, lat]`.
     pub point: [f64; 2],
     /// Endpoints `[from_osm_node, to_osm_node]` of the snapped OSM graph edge (`[0, 0]` if unsnapped).
     pub osm_edge: [i64; 2],

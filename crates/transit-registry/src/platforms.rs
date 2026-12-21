@@ -225,9 +225,9 @@ pub struct PlatformRecord {
     pub osm_id: i64,
     /// `true` if the geometry was assembled from an OSM multipolygon relation rather than a single way.
     pub from_relation: bool,
-    /// Platform footprint geometry (`Polygon` or `LineString` in `[lon, lat]` coordinates).
+    /// Platform footprint geometry (`Polygon` or `LineString` in `[lng, lat]` coordinates).
     pub geometry: ShapeGeom,
-    /// Centroid `[lon, lat]` of the platform geometry.
+    /// Centroid `[lng, lat]` of the platform geometry.
     pub center: [f64; 2],
     /// Number of inner cutout rings (e.g. stairwells/courtyards) in a multipolygon platform.
     pub inner_holes: usize,

@@ -44,7 +44,7 @@ pub enum ExitAttachment {
 pub struct StationBuilding {
     /// Source OpenStreetMap way or relation ID.
     pub osm_id: i64,
-    /// Building footprint geometry in `[lon, lat]` coordinates.
+    /// Building footprint geometry in `[lng, lat]` coordinates.
     pub geometry: ShapeGeom,
     /// Building name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
@@ -64,7 +64,7 @@ pub struct StationPassage {
     pub osm_id: i64,
     /// Passage classification.
     pub passage_type: PassageType,
-    /// Passage geometry (`LineString` or `Polygon` in `[lon, lat]` coordinates).
+    /// Passage geometry (`LineString` or `Polygon` in `[lng, lat]` coordinates).
     pub geometry: ShapeGeom,
     /// Passage name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
@@ -84,7 +84,7 @@ pub struct StationPassage {
 pub struct StationExit {
     /// Source OpenStreetMap node ID.
     pub osm_id: i64,
-    /// Entrance coordinates `[lon, lat]`.
+    /// Entrance coordinates `[lng, lat]`.
     pub point: [f64; 2],
     /// Entrance name (OSM [`name`](https://wiki.openstreetmap.org/wiki/Key:name)).
     pub name: Option<String>,
@@ -120,7 +120,7 @@ pub struct StationTrack {
     pub platform_refs: Vec<String>,
     /// OSM IDs of platforms adjacent to this track.
     pub platform_osm_ids: Vec<i64>,
-    /// Track centerline coordinates as `[[lon, lat], ...]`.
+    /// Track centerline coordinates as `[[lng, lat], ...]`.
     pub coordinates: Vec<[f64; 2]>,
 }
 
@@ -132,7 +132,7 @@ pub struct StationRecord {
     pub id: StationId,
     /// Canonical station display name.
     pub name: String,
-    /// Representative `[lon, lat]` center point of the station.
+    /// Representative `[lng, lat]` center point of the station.
     pub center: [f64; 2],
 }
 
