@@ -147,10 +147,10 @@ impl RouteRegistryBuilder {
         for (route_index, stops) in self.route_stops.iter().enumerate() {
             let route_id = RouteId(route_index as u32);
             for stop_id in stops {
-                if let Some(list) = stop_routes.get_mut(stop_id.0 as usize) {
-                    if !list.contains(&route_id) {
-                        list.push(route_id);
-                    }
+                if let Some(list) = stop_routes.get_mut(stop_id.0 as usize)
+                    && !list.contains(&route_id)
+                {
+                    list.push(route_id);
                 }
             }
         }

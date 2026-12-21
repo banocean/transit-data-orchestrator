@@ -322,10 +322,10 @@ impl PlatformRegistryBuilder {
         let mut station_groups: Vec<Vec<PlatformId>> = vec![Vec::new(); station_count];
         let mut track_way_index: Vec<(i64, PlatformId)> = Vec::new();
         for platform in &self.platforms {
-            if let Some(station_id) = platform.station_id {
-                if (station_id.0 as usize) < station_groups.len() {
-                    station_groups[station_id.0 as usize].push(platform.id);
-                }
+            if let Some(station_id) = platform.station_id
+                && (station_id.0 as usize) < station_groups.len()
+            {
+                station_groups[station_id.0 as usize].push(platform.id);
             }
             for &way_id in &platform.track_way_ids {
                 track_way_index.push((way_id, platform.id));

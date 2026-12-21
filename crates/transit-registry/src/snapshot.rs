@@ -58,10 +58,10 @@ impl TransitSnapshot {
     /// Saves the snapshot atomically as an `rkyv` binary file (via a `.part` sibling + rename).
     pub fn save(&self, path: impl AsRef<Path>) -> io::Result<u64> {
         let path = path.as_ref();
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
         }
 
         let extension = path
@@ -78,7 +78,7 @@ impl TransitSnapshot {
         ));
 
         let payload = rkyv::to_bytes::<RkyvError>(self)
-            .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
+            .map_err(|error| io::Error::other(error.to_string()))?;
         let mut header = [0u8; RKYV_HEADER_LEN];
         header[0..4].copy_from_slice(RKYV_MAGIC);
         header[4..8].copy_from_slice(&self.schema_version.to_le_bytes());

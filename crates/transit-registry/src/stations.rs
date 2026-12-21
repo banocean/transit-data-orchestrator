@@ -193,14 +193,13 @@ impl StationRegistryBuilder {
         normalized_name: &str,
         point: [f64; 2],
     ) -> StationId {
-        if !normalized_name.is_empty() {
-            if let Some(candidates) = self.name_to_stations.get(normalized_name) {
-                if let Some(&station_id) = candidates.iter().find(|&&station_id| {
-                    dist_m_approx(self.stations[station_id.0 as usize].center, point) <= 450.0
-                }) {
-                    return station_id;
-                }
-            }
+        if !normalized_name.is_empty()
+            && let Some(candidates) = self.name_to_stations.get(normalized_name)
+            && let Some(&station_id) = candidates.iter().find(|&&station_id| {
+                dist_m_approx(self.stations[station_id.0 as usize].center, point) <= 450.0
+            })
+        {
+            return station_id;
         }
         let id = StationId(self.stations.len() as u32);
         self.stations.push(StationRecord {
