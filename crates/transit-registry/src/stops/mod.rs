@@ -133,8 +133,11 @@ impl StopRegistryBuilder {
         name: String,
         stop_code: Option<String>,
     ) {
-        self.gtfs_to_stop.insert((feed, gtfs_stop_id.clone()), stop_id);
         let index = stop_id.0 as usize;
+        if index >= self.gtfs_refs.len() {
+            return;
+        }
+        self.gtfs_to_stop.insert((feed, gtfs_stop_id.clone()), stop_id);
         if !self.gtfs_refs[index]
             .iter()
             .any(|gtfs_ref| gtfs_ref.feed == feed && gtfs_ref.gtfs_stop_id == gtfs_stop_id)

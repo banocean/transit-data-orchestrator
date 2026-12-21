@@ -165,6 +165,9 @@ impl SpatialIndex {
     }
 
     pub fn stops_in_bbox(&self, bbox: BBox2D, limit: usize) -> Vec<CanonicalStopId> {
+        if limit == 0 {
+            return Vec::new();
+        }
         let start = self
             .stops_by_lng
             .partition_point(|&(lng, _, _)| lng < bbox.min_lng);
@@ -218,6 +221,9 @@ impl SpatialIndex {
     }
 
     pub fn segments_in_bbox(&self, bbox: BBox2D, limit: usize) -> Vec<SegmentId> {
+        if limit == 0 {
+            return Vec::new();
+        }
         // Any segment with min_lng > bbox.max_lng cannot intersect
         let end = self
             .segments_by_min_lng
