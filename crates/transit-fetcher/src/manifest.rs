@@ -1,7 +1,7 @@
-use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, BufWriter};
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -32,11 +32,11 @@ fn default_state_file() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GtfsFeedTarget {
-    /// Logical feed/operator ID (e.g. `"warsaw"`, `"wkd"`, `"polish_trains"`).
+    /// Logical feed/operator ID (e.g. `"warsaw_wtp"`, `"warsaw_wkd"`, `"poland_trains"`).
     pub id: String,
     /// Static GTFS `.zip` download URL.
     pub url: String,
-    /// Destination filename inside `gtfs_dir` (e.g. `"warsaw.zip"`).
+    /// Destination filename inside `gtfs_dir` (e.g. `"warsaw_wtp.zip"`).
     pub output: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -85,212 +85,66 @@ pub struct FeedCacheEntry {
 }
 
 impl FetchManifest {
+    /// Loads either a single manifest JSON file or merges all `*.json` files inside a directory.
     pub fn load(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
-        let reader = BufReader::new(File::open(path)?);
-        Ok(serde_json::from_reader(reader)?)
-    }
+        if path.is_dir() {
+            let mut files: Vec<PathBuf> = fs::read_dir(path)?
+                .filter_map(|entry| entry.ok().map(|item| item.path()))
+                .filter(|item| item.is_file() && item.extension().is_some_and(|ext| ext == "json"))
+                .collect();
+            files.sort();
 
-    pub fn save(&self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
+            if files.is_empty() {
+                return Err(
+                    format!("no .json manifest files found in '{}'", path.display()).into(),
+                );
             }
-        }
-        let writer = BufWriter::new(File::create(path)?);
-        serde_json::to_writer_pretty(writer, self)?;
-        Ok(())
-    }
 
-    /// Starter manifest pre-populated with our Polish test feeds & Mazowieckie/Poland OSM extracts.
-    pub fn starter_poland() -> Self {
-        Self {
-            gtfs_dir: default_gtfs_dir(),
-            osm_dir: default_osm_dir(),
-            state_file: default_state_file(),
-            gtfs_feeds: vec![
-                GtfsFeedTarget {
-                    id: "warsaw".into(),
-                    url: "https://mkuran.pl/gtfs/warsaw.zip".into(),
-                    output: "warsaw.zip".into(),
-                    enabled: true,
-                    preset: Some("warsaw".into()),
-                    priority: 10,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "wkd".into(),
-                    url: "https://mkuran.pl/gtfs/wkd.zip".into(),
-                    output: "wkd.zip".into(),
-                    enabled: true,
-                    preset: Some("warsaw".into()),
-                    priority: 20,
-                    realtime_url: Some("https://mkuran.pl/gtfs/wkd.pb".into()),
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "polish_trains".into(),
-                    url: "https://mkuran.pl/gtfs/polish_trains.zip".into(),
-                    output: "polish_trains.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 30,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "krakow_tram".into(),
-                    url: "https://gtfs.ztp.krakow.pl/GTFS_KRK_T.zip".into(),
-                    output: "krakow_tram.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 40,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "krakow_bus".into(),
-                    url: "https://gtfs.ztp.krakow.pl/GTFS_KRK_A.zip".into(),
-                    output: "krakow_bus.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 40,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "wroclaw".into(),
-                    url: "https://www.wroclaw.pl/open-data/87b09b32-f076-4475-8ec9-6020ed1f9ac0/OtwartyWroclaw_rozklad_jazdy_GTFS.zip".into(),
-                    output: "wroclaw.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 40,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "gdansk".into(),
-                    url: "https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource/30e783e4-2bec-4a7d-bb22-ee3e3b26ca96/download/gtfsgoogle.zip".into(),
-                    output: "gdansk.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 40,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "gzm".into(),
-                    url: "https://github.com/TransportGZM-GTFS-mirror/TransportGZM-GTFS-extended-ver/releases/latest/download/TransportGZM-GTFS.zip".into(),
-                    output: "gzm.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 40,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "prague_pid".into(),
-                    url: "https://data.pid.cz/PID_GTFS.zip".into(),
-                    output: "prague_pid.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 50,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "budapest_bkk".into(),
-                    url: "https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip".into(),
-                    output: "budapest_bkk.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 50,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "vienna_wl".into(),
-                    url: "https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip".into(),
-                    output: "vienna_wl.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 50,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-                GtfsFeedTarget {
-                    id: "hsl".into(),
-                    url: "https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip".into(),
-                    output: "hsl.zip".into(),
-                    enabled: true,
-                    preset: Some("default".into()),
-                    priority: 50,
-                    realtime_url: None,
-                    headers: HashMap::new(),
-                },
-            ],
-            osm_extracts: vec![
-                OsmExtractTarget {
-                    id: "mazowieckie".into(),
-                    url: "https://download.geofabrik.de/europe/poland/mazowieckie-latest.osm.pbf".into(),
-                    output: "mazowieckie-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "malopolskie".into(),
-                    url: "https://download.geofabrik.de/europe/poland/malopolskie-latest.osm.pbf".into(),
-                    output: "malopolskie-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "dolnoslaskie".into(),
-                    url: "https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf".into(),
-                    output: "dolnoslaskie-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "pomorskie".into(),
-                    url: "https://download.geofabrik.de/europe/poland/pomorskie-latest.osm.pbf".into(),
-                    output: "pomorskie-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "slaskie".into(),
-                    url: "https://download.geofabrik.de/europe/poland/slaskie-latest.osm.pbf".into(),
-                    output: "slaskie-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "poland".into(),
-                    url: "https://download.geofabrik.de/europe/poland-latest.osm.pbf".into(),
-                    output: "poland-latest.osm.pbf".into(),
-                    enabled: false,
-                },
-                OsmExtractTarget {
-                    id: "czech_republic".into(),
-                    url: "https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf".into(),
-                    output: "czech-republic-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "hungary".into(),
-                    url: "https://download.geofabrik.de/europe/hungary-latest.osm.pbf".into(),
-                    output: "hungary-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "austria".into(),
-                    url: "https://download.geofabrik.de/europe/austria-latest.osm.pbf".into(),
-                    output: "austria-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-                OsmExtractTarget {
-                    id: "finland".into(),
-                    url: "https://download.geofabrik.de/europe/finland-latest.osm.pbf".into(),
-                    output: "finland-latest.osm.pbf".into(),
-                    enabled: true,
-                },
-            ],
+            let mut merged = Self {
+                gtfs_dir: default_gtfs_dir(),
+                osm_dir: default_osm_dir(),
+                state_file: default_state_file(),
+                gtfs_feeds: Vec::new(),
+                osm_extracts: Vec::new(),
+            };
+            let mut seen_gtfs = HashSet::new();
+            let mut seen_osm = HashSet::new();
+
+            for file_path in files {
+                let reader = BufReader::new(File::open(&file_path)?);
+                let part: Self = serde_json::from_reader(reader).map_err(|error| {
+                    format!("failed to parse '{}': {error}", file_path.display())
+                })?;
+
+                for feed in part.gtfs_feeds {
+                    if !seen_gtfs.insert(feed.id.clone()) {
+                        return Err(format!(
+                            "duplicate GTFS feed id '{}' in '{}'",
+                            feed.id,
+                            file_path.display()
+                        )
+                        .into());
+                    }
+                    merged.gtfs_feeds.push(feed);
+                }
+
+                for osm in part.osm_extracts {
+                    if !seen_osm.insert(osm.id.clone()) {
+                        return Err(format!(
+                            "duplicate OSM extract id '{}' in '{}'",
+                            osm.id,
+                            file_path.display()
+                        )
+                        .into());
+                    }
+                    merged.osm_extracts.push(osm);
+                }
+            }
+
+            Ok(merged)
+        } else {
+            let reader = BufReader::new(File::open(path)?);
+            Ok(serde_json::from_reader(reader)?)
         }
     }
 }
@@ -304,13 +158,30 @@ impl FetchState {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
         }
-        let writer = BufWriter::new(File::create(path)?);
-        serde_json::to_writer_pretty(writer, self)?;
+        let temp_path = path.with_extension("json.tmp");
+        let mut writer = BufWriter::new(File::create(&temp_path)?);
+        serde_json::to_writer_pretty(&mut writer, self)?;
+        writer.flush()?;
+        drop(writer);
+        fs::rename(&temp_path, path)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_bundled_country_manifests() {
+        let feeds_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("feeds");
+        let manifest = FetchManifest::load(&feeds_dir).expect("bundled feeds should load cleanly");
+        assert!(!manifest.gtfs_feeds.is_empty());
+        assert!(!manifest.osm_extracts.is_empty());
     }
 }
