@@ -18,16 +18,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Create a starter feed manifest
-    Init {
-        /// Output path for the manifest JSON
-        #[arg(default_value = "data/feeds.json")]
-        manifest: PathBuf,
-    },
     /// Sync enabled feeds in parallel (cron-friendly)
     Sync {
-        /// Path to the manifest JSON
-        #[arg(default_value = "data/feeds.json")]
+        /// Path to a manifest JSON file or directory of `*.json` manifests
+        #[arg(default_value = "crates/transit-fetcher/feeds")]
         manifest: PathBuf,
         /// Only sync specific feed/extract IDs (comma-separated)
         #[arg(long, value_delimiter = ',')]
@@ -38,6 +32,9 @@ enum Command {
         /// Ignore cached ETag/Last-Modified and re-download
         #[arg(long)]
         force: bool,
+        /// Maximum concurrent downloads across all hosts
+        #[arg(long, default_value_t = 6)]
+        jobs: usize,
     },
 }
 
@@ -45,19 +42,12 @@ fn main() {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Init { manifest } => {
-            let starter = FetchManifest::starter_poland();
-            if let Err(error) = starter.save(&manifest) {
-                eprintln!("Error writing {}: {error}", manifest.display());
-                process::exit(1);
-            }
-            println!("Wrote starter feed manifest -> {}", manifest.display());
-        }
         Command::Sync {
             manifest: manifest_path,
             only,
             with_osm,
             force,
+            jobs,
         } => {
             let only_ids: Option<HashSet<String>> = only.map(|items| {
                 items
@@ -78,7 +68,7 @@ fn main() {
                 }
             };
 
-            match sync::run_sync(&manifest, only_ids.as_ref(), with_osm, force) {
+            match sync::run_sync(&manifest, only_ids.as_ref(), with_osm, force, jobs) {
                 Ok(summary) => {
                     println!(
                         "Sync complete: updated={}, unchanged={}, skipped={}, failed={}",
