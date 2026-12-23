@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "prague_pid",
+      "url": "https://data.pid.cz/PID_GTFS.zip",
+      "output": "prague_pid.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "czech_republic",
+      "url": "https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf",
+      "output": "czech_republic.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

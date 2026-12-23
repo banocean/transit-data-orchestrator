@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "lisbon_carris_metropolitana",
+      "url": "https://api.carrismetropolitana.pt/gtfs",
+      "output": "lisbon_carris_metropolitana.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "portugal",
+      "url": "https://download.geofabrik.de/europe/portugal-latest.osm.pbf",
+      "output": "portugal.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

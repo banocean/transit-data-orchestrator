@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "rome_atac",
+      "url": "https://romamobilita.it/sites/default/files/rome_static_gtfs.zip",
+      "output": "rome_atac.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "italy_centro",
+      "url": "https://download.geofabrik.de/europe/italy/centro-latest.osm.pbf",
+      "output": "italy_centro.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

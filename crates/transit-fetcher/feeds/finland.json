@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "helsinki_hsl",
+      "url": "https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip",
+      "output": "helsinki_hsl.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "finland",
+      "url": "https://download.geofabrik.de/europe/finland-latest.osm.pbf",
+      "output": "finland.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "norway_entur",
+      "url": "https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs.zip",
+      "output": "norway_entur.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "norway",
+      "url": "https://download.openstreetmap.fr/extracts/europe/norway-latest.osm.pbf",
+      "output": "norway.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

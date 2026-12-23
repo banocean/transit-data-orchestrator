@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "budapest_bkk",
+      "url": "https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip",
+      "output": "budapest_bkk.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "hungary",
+      "url": "https://download.geofabrik.de/europe/hungary-latest.osm.pbf",
+      "output": "hungary.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

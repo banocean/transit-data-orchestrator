@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "vienna_wiener_linien",
+      "url": "https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip",
+      "output": "vienna_wiener_linien.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "austria",
+      "url": "https://download.openstreetmap.fr/extracts/europe/austria-latest.osm.pbf",
+      "output": "austria.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

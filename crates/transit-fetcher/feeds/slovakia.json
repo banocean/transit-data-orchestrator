@@ -1,0 +1,22 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "bratislava_idsbk",
+      "url": "https://transiq.xhyrom.dev/gtfs/sk/ids-bk_regional.zip",
+      "output": "bratislava_idsbk.zip",
+      "enabled": true,
+      "preset": "default",
+      "priority": 50,
+      "realtime_url": null,
+      "headers": {}
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "slovakia",
+      "url": "https://download.geofabrik.de/europe/slovakia-latest.osm.pbf",
+      "output": "slovakia.osm.pbf",
+      "enabled": true
+    }
+  ]
+}
