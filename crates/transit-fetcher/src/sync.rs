@@ -111,6 +111,19 @@ fn expand_env_vars(raw: &str) -> String {
     output
 }
 
+fn read_up_to(reader: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
+    let mut total = 0;
+    while total < buffer.len() {
+        match reader.read(&mut buffer[total..]) {
+            Ok(0) => break,
+            Ok(bytes_read) => total += bytes_read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(total)
+}
+
 fn is_retryable_ureq_error(error: &ureq::Error) -> bool {
     match error {
         ureq::Error::Status(status, _) => *status == 429 || *status >= 500,
@@ -171,9 +184,8 @@ fn download_atomic_once(
 
     let mut reader = response.into_reader();
     let mut head = [0u8; 4];
-    let header_bytes_read = reader
-        .read(&mut head)
-        .map_err(|error| (error.to_string(), true))?;
+    let header_bytes_read =
+        read_up_to(&mut reader, &mut head).map_err(|error| (error.to_string(), true))?;
     if job.validate_zip && (header_bytes_read < 4 || &head != b"PK\x03\x04") {
         return Err((
             format!(
