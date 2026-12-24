@@ -4,11 +4,7 @@
       "id": "vilnius_judu",
       "url": "https://www.stops.lt/vilnius/vilnius/gtfs.zip",
       "output": "vilnius_judu.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 50,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [

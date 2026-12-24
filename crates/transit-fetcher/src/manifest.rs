@@ -32,25 +32,13 @@ fn default_state_file() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GtfsFeedTarget {
-    /// Logical feed/operator ID (e.g. `"warsaw_wtp"`, `"warsaw_wkd"`, `"poland_trains"`).
     pub id: String,
-    /// Static GTFS `.zip` download URL.
     pub url: String,
-    /// Destination filename inside `gtfs_dir` (e.g. `"warsaw_wtp.zip"`).
     pub output: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Optional matcher preset or config file mapped to this feed (e.g. `"warsaw"`, `"default"`).
-    #[serde(default)]
-    pub preset: Option<String>,
-    /// Merge precedence (lower number = higher priority when resolving conflicts).
-    #[serde(default = "default_priority")]
-    pub priority: u8,
-    /// Optional GTFS-RT endpoint URL recorded for the live overlay poller.
-    #[serde(default)]
-    pub realtime_url: Option<String>,
     /// Optional HTTP headers (values like `"Bearer ${API_KEY}"` expand from env vars).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub headers: HashMap<String, String>,
 }
 
@@ -65,9 +53,6 @@ pub struct OsmExtractTarget {
 
 fn default_true() -> bool {
     true
-}
-fn default_priority() -> u8 {
-    100
 }
 
 /// Persisted HTTP caching metadata (`ETag` / `Last-Modified`) so daily cron runs skip unchanged files.

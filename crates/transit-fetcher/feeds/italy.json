@@ -4,11 +4,7 @@
       "id": "rome_atac",
       "url": "https://romamobilita.it/sites/default/files/rome_static_gtfs.zip",
       "output": "rome_atac.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 50,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [

@@ -4,261 +4,157 @@
       "id": "warsaw_wtp",
       "url": "https://mkuran.pl/gtfs/warsaw.zip",
       "output": "warsaw_wtp.zip",
-      "enabled": true,
-      "preset": "warsaw",
-      "priority": 10,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "warsaw_wkd",
       "url": "https://mkuran.pl/gtfs/wkd.zip",
       "output": "warsaw_wkd.zip",
-      "enabled": true,
-      "preset": "warsaw",
-      "priority": 20,
-      "realtime_url": "https://mkuran.pl/gtfs/wkd.pb",
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "poland_trains",
       "url": "https://mkuran.pl/gtfs/polish_trains.zip",
       "output": "poland_trains.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 30,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "krakow_ztp_tram",
       "url": "https://gtfs.ztp.krakow.pl/GTFS_KRK_T.zip",
       "output": "krakow_ztp_tram.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "krakow_ztp_bus",
       "url": "https://gtfs.ztp.krakow.pl/GTFS_KRK_A.zip",
       "output": "krakow_ztp_bus.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "gdansk_ztm",
       "url": "https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource/30e783e4-2bec-4a7d-bb22-ee3e3b26ca96/download/gtfsgoogle.zip",
       "output": "gdansk_ztm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "gzm_ztm",
       "url": "https://github.com/TransportGZM-GTFS-mirror/TransportGZM-GTFS-extended-ver/releases/latest/download/TransportGZM-GTFS.zip",
       "output": "gzm_ztm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "poznan_ztm",
       "url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGTFSFile",
       "output": "poznan_ztm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "szczecin_zditm",
       "url": "https://www.zditm.szczecin.pl/storage/gtfs/gtfs.zip",
       "output": "szczecin_zditm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "bialystok_bkm",
       "url": "https://komunikacja.bialystok.pl/cms/File/download/gtfs/google_transit.zip",
       "output": "bialystok_bkm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "bydgoszcz_zdmikp",
       "url": "https://mkuran.pl/gtfs/bydgoszcz.zip",
       "output": "bydgoszcz_zdmikp.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "radom_mzdik",
       "url": "https://www.mzdik.pl/GTFS/GTFS.zip",
       "output": "radom_mzdik.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "kielce_ztm",
       "url": "https://mkuran.pl/gtfs/kielce.zip",
       "output": "kielce_ztm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "wroclaw_mpk",
       "url": "https://api.zbiorkom.live/api6-open/wroclaw/gtfs/default",
       "output": "wroclaw_mpk.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "lodz_mpk",
       "url": "https://api.zbiorkom.live/api6-open/lodz/gtfs/default",
       "output": "lodz_mpk.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "lublin_ztm",
       "url": "https://api.zbiorkom.live/api6-open/lublin/gtfs/default",
       "output": "lublin_ztm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "olsztyn_zdzit",
       "url": "https://api.zbiorkom.live/api6-open/olsztyn/gtfs/default",
       "output": "olsztyn_zdzit.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "rzeszow_ztm",
       "url": "https://api.zbiorkom.live/api6-open/rzeszow/gtfs/default",
       "output": "rzeszow_ztm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "torun_mzk",
       "url": "https://api.zbiorkom.live/api6-open/torun/gtfs/default",
       "output": "torun_mzk.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "opole_mzk",
       "url": "https://api.zbiorkom.live/api6-open/opole/gtfs/default",
       "output": "opole_mzk.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "czestochowa_mpk",
       "url": "https://api.zbiorkom.live/api6-open/czestochowa/gtfs/default",
       "output": "czestochowa_mpk.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "plock_km",
       "url": "https://api.zbiorkom.live/api6-open/plock/gtfs/default",
       "output": "plock_km.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "tarnow_zdik",
       "url": "https://api.zbiorkom.live/api6-open/tarnow/gtfs/default",
       "output": "tarnow_zdik.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "elblag_zkm",
       "url": "https://api.zbiorkom.live/api6-open/elblag/gtfs/default",
       "output": "elblag_zkm.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "gorzow_mzk",
       "url": "https://api.zbiorkom.live/api6-open/gorzow/gtfs/default",
       "output": "gorzow_mzk.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     },
     {
       "id": "rybnik_km",
       "url": "https://api.zbiorkom.live/api6-open/rybnik/gtfs/default",
       "output": "rybnik_km.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 40,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [

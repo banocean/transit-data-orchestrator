@@ -4,11 +4,7 @@
       "id": "netherlands_ovapi",
       "url": "https://gtfs.ovapi.nl/gtfs-nl.zip",
       "output": "netherlands_ovapi.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 50,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [

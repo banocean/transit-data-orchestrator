@@ -4,11 +4,7 @@
       "id": "lisbon_carris_metropolitana",
       "url": "https://api.carrismetropolitana.pt/gtfs",
       "output": "lisbon_carris_metropolitana.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 50,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [

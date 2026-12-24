@@ -4,11 +4,7 @@
       "id": "berlin_vbb",
       "url": "https://vbb.de/vbbgtfs",
       "output": "berlin_vbb.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 50,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [

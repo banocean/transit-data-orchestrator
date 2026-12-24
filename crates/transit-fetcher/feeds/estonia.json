@@ -4,11 +4,7 @@
       "id": "estonia_peatus",
       "url": "https://eu-gtfs.remix.com/estonia_unified_gtfs.zip",
       "output": "estonia_peatus.zip",
-      "enabled": true,
-      "preset": "default",
-      "priority": 50,
-      "realtime_url": null,
-      "headers": {}
+      "enabled": true
     }
   ],
   "osm_extracts": [
