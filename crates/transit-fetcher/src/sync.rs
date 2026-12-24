@@ -34,7 +34,6 @@ struct DownloadJob<'a> {
     id: &'a str,
     url: &'a str,
     destination: PathBuf,
-    headers: &'a HashMap<String, String>,
     validate_zip: bool,
 }
 
@@ -97,20 +96,6 @@ fn extract_host(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn expand_env_vars(raw: &str) -> String {
-    let mut output = raw.to_string();
-    while let Some(start) = output.find("${") {
-        let Some(relative_end) = output[start + 2..].find('}') else {
-            break;
-        };
-        let end = start + 2 + relative_end;
-        let variable_name = &output[start + 2..end];
-        let value = std::env::var(variable_name).unwrap_or_default();
-        output.replace_range(start..=end, &value);
-    }
-    output
-}
-
 fn read_up_to(reader: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
     let mut total = 0;
     while total < buffer.len() {
@@ -148,9 +133,6 @@ fn download_atomic_once(
     }
 
     let mut request = agent.get(job.url);
-    for (header_key, header_value) in job.headers {
-        request = request.set(header_key, &expand_env_vars(header_value));
-    }
 
     if !force && job.destination.exists() {
         let cached = state.lock().unwrap().entries.get(key).cloned();
@@ -268,7 +250,6 @@ pub fn run_sync(
     let state_path = Path::new(&manifest.state_file);
     let state = Mutex::new(FetchState::load(state_path));
     let mut summary = SyncSummary::default();
-    let empty_headers = HashMap::new();
     let mut jobs: Vec<DownloadJob<'_>> = Vec::new();
 
     for feed in &manifest.gtfs_feeds {
@@ -281,7 +262,6 @@ pub fn run_sync(
             id: &feed.id,
             url: &feed.url,
             destination: Path::new(&manifest.gtfs_dir).join(&feed.output),
-            headers: &feed.headers,
             validate_zip: true,
         });
     }
@@ -297,7 +277,6 @@ pub fn run_sync(
                 id: &osm.id,
                 url: &osm.url,
                 destination: Path::new(&manifest.osm_dir).join(&osm.output),
-                headers: &empty_headers,
                 validate_zip: false,
             });
         }
@@ -370,14 +349,6 @@ mod tests {
         assert_eq!(
             extract_host("http://Example.COM:8080/gtfs.zip"),
             "example.com"
-        );
-    }
-
-    #[test]
-    fn expands_missing_env_vars_to_empty_string() {
-        assert_eq!(
-            expand_env_vars("Bearer ${TRANSIT_FETCHER_NONEXISTENT_VAR}"),
-            "Bearer "
         );
     }
 }

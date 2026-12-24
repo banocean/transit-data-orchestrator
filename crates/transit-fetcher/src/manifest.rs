@@ -15,9 +15,9 @@ pub struct FetchManifest {
     #[serde(default = "default_state_file")]
     pub state_file: String,
     #[serde(default)]
-    pub gtfs_feeds: Vec<GtfsFeedTarget>,
+    pub gtfs_feeds: Vec<FeedTarget>,
     #[serde(default)]
-    pub osm_extracts: Vec<OsmExtractTarget>,
+    pub osm_extracts: Vec<FeedTarget>,
 }
 
 fn default_gtfs_dir() -> String {
@@ -31,19 +31,7 @@ fn default_state_file() -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GtfsFeedTarget {
-    pub id: String,
-    pub url: String,
-    pub output: String,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    /// Optional HTTP headers (values like `"Bearer ${API_KEY}"` expand from env vars).
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub headers: HashMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OsmExtractTarget {
+pub struct FeedTarget {
     pub id: String,
     pub url: String,
     pub output: String,
