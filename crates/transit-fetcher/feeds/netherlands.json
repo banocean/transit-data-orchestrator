@@ -1,0 +1,18 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "netherlands_ovapi",
+      "url": "https://gtfs.ovapi.nl/gtfs-nl.zip",
+      "output": "netherlands_ovapi.zip",
+      "enabled": true
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "netherlands",
+      "url": "https://download.geofabrik.de/europe/netherlands-latest.osm.pbf",
+      "output": "netherlands.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

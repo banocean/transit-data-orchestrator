@@ -1,0 +1,264 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "warsaw_wtp",
+      "url": "https://mkuran.pl/gtfs/warsaw.zip",
+      "output": "warsaw_wtp.zip",
+      "enabled": true
+    },
+    {
+      "id": "warsaw_wkd",
+      "url": "https://mkuran.pl/gtfs/wkd.zip",
+      "output": "warsaw_wkd.zip",
+      "enabled": true
+    },
+    {
+      "id": "poland_trains",
+      "url": "https://mkuran.pl/gtfs/polish_trains.zip",
+      "output": "poland_trains.zip",
+      "enabled": true
+    },
+    {
+      "id": "krakow_ztp_tram",
+      "url": "https://gtfs.ztp.krakow.pl/GTFS_KRK_T.zip",
+      "output": "krakow_ztp_tram.zip",
+      "enabled": true
+    },
+    {
+      "id": "krakow_ztp_bus",
+      "url": "https://gtfs.ztp.krakow.pl/GTFS_KRK_A.zip",
+      "output": "krakow_ztp_bus.zip",
+      "enabled": true
+    },
+    {
+      "id": "gdansk_ztm",
+      "url": "https://ckan.multimediagdansk.pl/dataset/c24aa637-3619-4dc2-a171-a23eec8f2172/resource/30e783e4-2bec-4a7d-bb22-ee3e3b26ca96/download/gtfsgoogle.zip",
+      "output": "gdansk_ztm.zip",
+      "enabled": true
+    },
+    {
+      "id": "gzm_ztm",
+      "url": "https://github.com/TransportGZM-GTFS-mirror/TransportGZM-GTFS-extended-ver/releases/latest/download/TransportGZM-GTFS.zip",
+      "output": "gzm_ztm.zip",
+      "enabled": true
+    },
+    {
+      "id": "poznan_ztm",
+      "url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGTFSFile",
+      "output": "poznan_ztm.zip",
+      "enabled": true
+    },
+    {
+      "id": "szczecin_zditm",
+      "url": "https://www.zditm.szczecin.pl/storage/gtfs/gtfs.zip",
+      "output": "szczecin_zditm.zip",
+      "enabled": true
+    },
+    {
+      "id": "bialystok_bkm",
+      "url": "https://komunikacja.bialystok.pl/cms/File/download/gtfs/google_transit.zip",
+      "output": "bialystok_bkm.zip",
+      "enabled": true
+    },
+    {
+      "id": "bydgoszcz_zdmikp",
+      "url": "https://mkuran.pl/gtfs/bydgoszcz.zip",
+      "output": "bydgoszcz_zdmikp.zip",
+      "enabled": true
+    },
+    {
+      "id": "radom_mzdik",
+      "url": "https://www.mzdik.pl/GTFS/GTFS.zip",
+      "output": "radom_mzdik.zip",
+      "enabled": true
+    },
+    {
+      "id": "kielce_ztm",
+      "url": "https://mkuran.pl/gtfs/kielce.zip",
+      "output": "kielce_ztm.zip",
+      "enabled": true
+    },
+    {
+      "id": "wroclaw_mpk",
+      "url": "https://api.zbiorkom.live/api6-open/wroclaw/gtfs/default",
+      "output": "wroclaw_mpk.zip",
+      "enabled": true
+    },
+    {
+      "id": "lodz_mpk",
+      "url": "https://api.zbiorkom.live/api6-open/lodz/gtfs/default",
+      "output": "lodz_mpk.zip",
+      "enabled": true
+    },
+    {
+      "id": "lublin_ztm",
+      "url": "https://api.zbiorkom.live/api6-open/lublin/gtfs/default",
+      "output": "lublin_ztm.zip",
+      "enabled": true
+    },
+    {
+      "id": "olsztyn_zdzit",
+      "url": "https://api.zbiorkom.live/api6-open/olsztyn/gtfs/default",
+      "output": "olsztyn_zdzit.zip",
+      "enabled": true
+    },
+    {
+      "id": "rzeszow_ztm",
+      "url": "https://api.zbiorkom.live/api6-open/rzeszow/gtfs/default",
+      "output": "rzeszow_ztm.zip",
+      "enabled": true
+    },
+    {
+      "id": "torun_mzk",
+      "url": "https://api.zbiorkom.live/api6-open/torun/gtfs/default",
+      "output": "torun_mzk.zip",
+      "enabled": true
+    },
+    {
+      "id": "opole_mzk",
+      "url": "https://api.zbiorkom.live/api6-open/opole/gtfs/default",
+      "output": "opole_mzk.zip",
+      "enabled": true
+    },
+    {
+      "id": "czestochowa_mpk",
+      "url": "https://api.zbiorkom.live/api6-open/czestochowa/gtfs/default",
+      "output": "czestochowa_mpk.zip",
+      "enabled": true
+    },
+    {
+      "id": "plock_km",
+      "url": "https://api.zbiorkom.live/api6-open/plock/gtfs/default",
+      "output": "plock_km.zip",
+      "enabled": true
+    },
+    {
+      "id": "tarnow_zdik",
+      "url": "https://api.zbiorkom.live/api6-open/tarnow/gtfs/default",
+      "output": "tarnow_zdik.zip",
+      "enabled": true
+    },
+    {
+      "id": "elblag_zkm",
+      "url": "https://api.zbiorkom.live/api6-open/elblag/gtfs/default",
+      "output": "elblag_zkm.zip",
+      "enabled": true
+    },
+    {
+      "id": "gorzow_mzk",
+      "url": "https://api.zbiorkom.live/api6-open/gorzow/gtfs/default",
+      "output": "gorzow_mzk.zip",
+      "enabled": true
+    },
+    {
+      "id": "rybnik_km",
+      "url": "https://api.zbiorkom.live/api6-open/rybnik/gtfs/default",
+      "output": "rybnik_km.zip",
+      "enabled": true
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "poland_mazowieckie",
+      "url": "https://download.geofabrik.de/europe/poland/mazowieckie-latest.osm.pbf",
+      "output": "poland_mazowieckie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_malopolskie",
+      "url": "https://download.geofabrik.de/europe/poland/malopolskie-latest.osm.pbf",
+      "output": "poland_malopolskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_dolnoslaskie",
+      "url": "https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf",
+      "output": "poland_dolnoslaskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_pomorskie",
+      "url": "https://download.geofabrik.de/europe/poland/pomorskie-latest.osm.pbf",
+      "output": "poland_pomorskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_slaskie",
+      "url": "https://download.geofabrik.de/europe/poland/slaskie-latest.osm.pbf",
+      "output": "poland_slaskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland",
+      "url": "https://download.geofabrik.de/europe/poland-latest.osm.pbf",
+      "output": "poland.osm.pbf",
+      "enabled": false
+    },
+    {
+      "id": "poland_wielkopolskie",
+      "url": "https://download.geofabrik.de/europe/poland/wielkopolskie-latest.osm.pbf",
+      "output": "poland_wielkopolskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_zachodniopomorskie",
+      "url": "https://download.geofabrik.de/europe/poland/zachodniopomorskie-latest.osm.pbf",
+      "output": "poland_zachodniopomorskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_podlaskie",
+      "url": "https://download.geofabrik.de/europe/poland/podlaskie-latest.osm.pbf",
+      "output": "poland_podlaskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_kujawsko_pomorskie",
+      "url": "https://download.geofabrik.de/europe/poland/kujawsko-pomorskie-latest.osm.pbf",
+      "output": "poland_kujawsko_pomorskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_lodzkie",
+      "url": "https://download.geofabrik.de/europe/poland/lodzkie-latest.osm.pbf",
+      "output": "poland_lodzkie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_lubelskie",
+      "url": "https://download.geofabrik.de/europe/poland/lubelskie-latest.osm.pbf",
+      "output": "poland_lubelskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_warminsko_mazurskie",
+      "url": "https://download.geofabrik.de/europe/poland/warminsko-mazurskie-latest.osm.pbf",
+      "output": "poland_warminsko_mazurskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_podkarpackie",
+      "url": "https://download.geofabrik.de/europe/poland/podkarpackie-latest.osm.pbf",
+      "output": "poland_podkarpackie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_opolskie",
+      "url": "https://download.geofabrik.de/europe/poland/opolskie-latest.osm.pbf",
+      "output": "poland_opolskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_swietokrzyskie",
+      "url": "https://download.geofabrik.de/europe/poland/swietokrzyskie-latest.osm.pbf",
+      "output": "poland_swietokrzyskie.osm.pbf",
+      "enabled": true
+    },
+    {
+      "id": "poland_lubuskie",
+      "url": "https://download.geofabrik.de/europe/poland/lubuskie-latest.osm.pbf",
+      "output": "poland_lubuskie.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

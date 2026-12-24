@@ -1,0 +1,18 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "berlin_vbb",
+      "url": "https://vbb.de/vbbgtfs",
+      "output": "berlin_vbb.zip",
+      "enabled": true
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "germany_berlin_brandenburg",
+      "url": "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
+      "output": "germany_berlin_brandenburg.osm.pbf",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "gtfs_feeds": [
+    {
+      "id": "estonia_peatus",
+      "url": "https://eu-gtfs.remix.com/estonia_unified_gtfs.zip",
+      "output": "estonia_peatus.zip",
+      "enabled": true
+    }
+  ],
+  "osm_extracts": [
+    {
+      "id": "estonia",
+      "url": "https://download.geofabrik.de/europe/estonia-latest.osm.pbf",
+      "output": "estonia.osm.pbf",
+      "enabled": true
+    }
+  ]
+}
