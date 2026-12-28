@@ -6,14 +6,15 @@ use std::process::Command;
 
 use transit_matcher::config::hooks::DEFAULT_REGION_HOOKS;
 use transit_matcher::config::{
-    CrossFeedRules, FeedProfile, MatchConfig, NamePolicy, OsmOverrides, RouteSelector, StopRef,
-    StopSelector,
+    CrossFeedRules, FeedProfile, MatchConfig, OsmOverrides, RouteSelector, StopRef, StopSelector,
+    feed_priority,
 };
-use transit_matcher::geo::BBox;
+use transit_matcher::geo::BoundingBox;
 use transit_matcher::gtfs::load_gtfs;
 use transit_matcher::gtfs::schedules::load_schedules;
 use transit_matcher::matcher::MatchSession;
 use transit_matcher::osm::tags::is_platform_tags;
+use transit_matcher::profiles::names;
 use transit_matcher::report::verify::build_verification_summary;
 use transit_matcher::report::{MatchReport, ReportDiff};
 use transit_registry::TransitRegistryBuilder;
@@ -164,8 +165,8 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
 
     let run_order = |reverse: bool| {
         let mut feed_a = FeedProfile::new("local_city")
-            .with_priority(10)
-            .with_names(NamePolicy::finnish());
+            .with_priority(feed_priority::PRIMARY_METROPOLITAN)
+            .with_names(names::finnish());
         feed_a.overrides.ignore_stop(StopSelector::id("IGN_STOP"));
         feed_a
             .overrides
@@ -178,8 +179,8 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
             .use_raw_gtfs_shape(RouteSelector::short_name("B1"));
 
         let feed_b = FeedProfile::new("regional_agg")
-            .with_priority(25)
-            .with_names(NamePolicy::finnish());
+            .with_priority(feed_priority::NATIONAL_RAIL)
+            .with_names(names::finnish());
 
         let cross_feed = CrossFeedRules::new()
             .suppress_agency_when_feed_present("regional_agg", "CITY_DUP", "local_city")
@@ -187,12 +188,10 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
                 StopRef::new("local_city", StopSelector::id("F1")),
                 StopRef::new("regional_agg", StopSelector::id("REG_F1")),
             )
-            // Rule referencing an unloaded feed must NOT be flagged stale!
             .link_transfer(
                 StopRef::new("local_city", StopSelector::id("F1")),
                 StopRef::new("unloaded_feed", StopSelector::id("X")),
             )
-            // Rule where both feeds ARE loaded and selector matches nothing MUST be flagged stale!
             .link_transfer(
                 StopRef::new("local_city", StopSelector::id("DOES_NOT_EXIST")),
                 StopRef::new("regional_agg", StopSelector::id("REG_F3")),
@@ -206,12 +205,10 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
         let gtfs_b = load_gtfs(&zip_b, &feed_b, &cross_feed, &active).unwrap();
         assert_eq!(gtfs_b.stats.routes_suppressed, 1);
 
-        let mut union_bbox = BBox::empty();
-        union_bbox.include_bbox(gtfs_a.bbox);
-        union_bbox.include_bbox(gtfs_b.bbox);
+        let mut union_bbox = BoundingBox::empty();
+        union_bbox.include_bounding_box(gtfs_a.bbox);
+        union_bbox.include_bounding_box(gtfs_b.bbox);
 
-        // Assemble an empty OsmData (zero tracks!) to verify Ferry + AerialLift + raw_gtfs_shape
-        // work cleanly with ZERO OSM track network!
         let osm_empty = transit_matcher::osm::assemble_from_rail_capture(
             &[],
             &transit_matcher::osm::RailCapture::default(),
@@ -219,7 +216,7 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
                 bbox: union_bbox,
                 config: &MatchConfig::default(),
                 osm_overrides: &OsmOverrides::default(),
-                station_names: &NamePolicy::finnish(),
+                station_names: &names::finnish(),
                 region_hooks: &DEFAULT_REGION_HOOKS,
             },
         )
@@ -227,25 +224,25 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
 
         let mut builder = TransitRegistryBuilder::new();
         let mut session = MatchSession::new();
-        let (fid_a, fid_b);
+        let (feed_id_a, feed_id_b);
         if !reverse {
-            fid_a = builder.register_feed("local_city");
-            fid_b = builder.register_feed("regional_agg");
+            feed_id_a = builder.register_feed("local_city");
+            feed_id_b = builder.register_feed("regional_agg");
             session.ingest_region(
-                &[(fid_a, &feed_a, &gtfs_a), (fid_b, &feed_b, &gtfs_b)],
+                &[(feed_id_a, &feed_a, &gtfs_a), (feed_id_b, &feed_b, &gtfs_b)],
                 osm_empty,
                 &MatchConfig::default(),
-                &NamePolicy::finnish(),
+                &names::finnish(),
                 &mut builder,
             );
         } else {
-            fid_b = builder.register_feed("regional_agg");
-            fid_a = builder.register_feed("local_city");
+            feed_id_b = builder.register_feed("regional_agg");
+            feed_id_a = builder.register_feed("local_city");
             session.ingest_region(
-                &[(fid_b, &feed_b, &gtfs_b), (fid_a, &feed_a, &gtfs_a)],
+                &[(feed_id_b, &feed_b, &gtfs_b), (feed_id_a, &feed_a, &gtfs_a)],
                 osm_empty,
                 &MatchConfig::default(),
-                &NamePolicy::finnish(),
+                &names::finnish(),
                 &mut builder,
             );
         }
@@ -255,10 +252,10 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
         assert_eq!(stats.failed_stops, 0);
 
         let registry = builder.finalize();
-        let (schedules, sched_stats) = load_schedules(
+        let (schedules, schedule_stats) = load_schedules(
             &[
-                (fid_a, &feed_a, zip_a.clone()),
-                (fid_b, &feed_b, zip_b.clone()),
+                (feed_id_a, &feed_a, zip_a.clone()),
+                (feed_id_b, &feed_b, zip_b.clone()),
             ],
             &registry,
             &cross_feed,
@@ -266,31 +263,30 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
         )
         .unwrap();
 
-        // Feed A had 0 stale overrides; cross_feed has EXACTLY 1 stale rule (DOES_NOT_EXIST),
-        // NOT the unloaded_feed rule!
         assert!(feed_a.overrides.stale_descriptions("local_city").is_empty());
         let stale_cross = cross_feed.stale_descriptions(&active);
         assert_eq!(stale_cross.len(), 1, "stale cross: {stale_cross:?}");
         assert!(stale_cross[0].contains("DOES_NOT_EXIST"));
 
-        // Verify schedules respected suppression (DUP_CITY must have 0 departures!).
-        assert_eq!(sched_stats.malformed_rows, 0);
-        // F1 merged with REG_F1 -> has departures from BOTH local_city (08:00) AND regional_agg (11:00),
-        // and NOT the suppressed DUP_CITY (08:00)!
+        assert_eq!(schedule_stats.malformed_rows, 0);
         let pier = registry
             .stops
             .as_slice()
             .iter()
-            .find(|s| s.display_name == "Pier North")
+            .find(|stop| stop.display_name == "Pier North")
             .expect("priority-10 Pier North must win merged display_name");
-        let deps = schedules.query_departures(
+        let departures = schedules.query_departures(
             pier.id,
             CalendarDate::from_yyyymmdd(20260601).unwrap(),
             0,
             86_400,
             20,
         );
-        assert_eq!(deps.len(), 2, "expected 1 local + 1 regional ferry departure, not suppressed dup");
+        assert_eq!(
+            departures.len(),
+            2,
+            "expected 1 local + 1 regional ferry departure, not suppressed dup"
+        );
 
         // Snapshot roundtrip check!
         let snap_path = dir.join(if reverse { "rev.rkyv" } else { "fwd.rkyv" });
