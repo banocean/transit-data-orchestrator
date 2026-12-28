@@ -25,7 +25,6 @@ pub(super) fn is_station_level_mode(mode: TransitMode) -> bool {
     )
 }
 
-#[inline]
 fn normalized_osm_name(
     raw: Option<&str>,
     pre_normalized: &str,
@@ -40,7 +39,6 @@ fn normalized_osm_name(
     }
 }
 
-#[inline]
 fn normalized_osm_station_name(
     raw: &str,
     pre_normalized: &str,
