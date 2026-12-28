@@ -38,6 +38,18 @@ pub const ALL_TRANSIT_MODES: [TransitMode; 10] = [
     TransitMode::Monorail,
 ];
 
+/// Non-road transit modes (excludes `Bus` and `Trolleybus`) for rail/fixed-guideway capture and filtering.
+pub const NON_ROAD_TRANSIT_MODES: [TransitMode; 8] = [
+    TransitMode::Tram,
+    TransitMode::Subway,
+    TransitMode::Rail,
+    TransitMode::Ferry,
+    TransitMode::CableTram,
+    TransitMode::AerialLift,
+    TransitMode::Funicular,
+    TransitMode::Monorail,
+];
+
 /// Controls how a matched GTFS stop is linked to OSM platforms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -287,16 +299,20 @@ impl MatchConfig {
         self.includes_mode(TransitMode::Bus) || self.includes_mode(TransitMode::Trolleybus)
     }
 
-    /// Removes the given modes from `included_modes`.
-    pub fn exclude_modes(&mut self, modes: &[TransitMode]) {
-        for mode in modes {
-            self.included_modes.remove(mode);
-        }
+    /// Adds the given transit modes to `included_modes`.
+    pub fn include_modes(&mut self, modes: impl IntoIterator<Item = TransitMode>) {
+        self.included_modes.extend(modes);
     }
 
     /// Replaces `included_modes` with the provided set of transit modes.
     pub fn set_included_modes(&mut self, modes: impl IntoIterator<Item = TransitMode>) {
         self.included_modes = modes.into_iter().collect();
+    }
+
+    /// Retains only modes that are present in the provided allowlist.
+    pub fn retain_modes(&mut self, allowed_modes: &[TransitMode]) {
+        self.included_modes
+            .retain(|mode| allowed_modes.contains(mode));
     }
     /// Excludes `OsmPlatformCenter` snapping for the given modes (keeping stops on exact OSM
     /// station/stop nodes while still linking compatible platforms via `platform_linking`).
@@ -624,11 +640,11 @@ mod tests {
         assert_eq!(config.gtfs_route_mode(12), Some(TransitMode::Monorail));
         assert_eq!(config.gtfs_route_mode(405), Some(TransitMode::Monorail));
 
-        let mut no_bus = MatchConfig::default();
-        no_bus.exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
-        assert_eq!(no_bus.gtfs_route_mode(3), None);
-        assert_eq!(no_bus.gtfs_route_mode(11), None);
-        assert_eq!(no_bus.gtfs_route_mode(2), Some(TransitMode::Rail));
+        let mut rail_only = MatchConfig::default();
+        rail_only.set_included_modes(NON_ROAD_TRANSIT_MODES);
+        assert_eq!(rail_only.gtfs_route_mode(3), None);
+        assert_eq!(rail_only.gtfs_route_mode(11), None);
+        assert_eq!(rail_only.gtfs_route_mode(2), Some(TransitMode::Rail));
     }
 
     #[test]
