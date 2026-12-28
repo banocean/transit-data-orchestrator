@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/transit-registry",
+    "crates/transit-matcher",
     "crates/transit-fetcher",
 ]
 
