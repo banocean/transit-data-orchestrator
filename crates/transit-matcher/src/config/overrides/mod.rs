@@ -36,7 +36,7 @@ mod tests {
             [21.0, 52.0]
         ));
 
-        let rules = CrossFeedRules::new().link_transfer(
+        let rules = CrossFeedRules::new().link_related_stops(
             StopRef::new("warsaw_wtp", StopSelector::name("Centrum")),
             StopRef::new("poland_trains", StopSelector::name("Warszawa Śródmieście")),
         );

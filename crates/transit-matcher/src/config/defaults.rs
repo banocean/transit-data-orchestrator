@@ -1,8 +1,11 @@
+use std::collections::BTreeSet;
+
+use transit_registry::TransitMode;
 use transit_registry::platforms::PlatformModes;
 use transit_registry::stops::StopPlacement;
 
 use super::{
-    MatchConfig, ModeRules, ModeSnapRule, PlatformLinkStrategy, RoutingConfig,
+    ALL_TRANSIT_MODES, MatchConfig, ModeRules, ModeSnapRule, PlatformLinkStrategy, RoutingConfig,
     StationAnatomyConfig, StopMatchOptions, StopMergeConfig, StopNameOptions,
 };
 
@@ -48,8 +51,14 @@ impl Default for StopMergeConfig {
         Self {
             merge_same_platform: true,
             merge_same_name_radius_m: 25.0,
-            transfer_link_radius_m: 600.0,
+            related_stop_link_radius_m: 600.0,
             use_gtfs_parent_station: true,
+            mergeable_mode_groups: vec![vec![
+                TransitMode::Tram,
+                TransitMode::Bus,
+                TransitMode::Trolleybus,
+                TransitMode::CableTram,
+            ]],
         }
     }
 }
@@ -287,7 +296,7 @@ impl Default for ModeRules {
 impl Default for MatchConfig {
     fn default() -> Self {
         Self {
-            include_buses: true,
+            included_modes: BTreeSet::from(ALL_TRANSIT_MODES),
             sample_step_m: 80.0,
             bbox_margin_deg: 0.025,
             modes: ModeRules::default(),

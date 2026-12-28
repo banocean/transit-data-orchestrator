@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fmt;
 
 use serde::Serialize;
 use transit_registry::TransitMode;
@@ -12,17 +13,33 @@ pub struct ConditionalSuppressRule {
     pub when_feed_present: String,
 }
 
+impl fmt::Display for ConditionalSuppressRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "suppress_route({}: {} when {} present)",
+            self.target_feed, self.selector, self.when_feed_present
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CrossFeedStopPairRule {
     pub left: StopRef,
     pub right: StopRef,
 }
 
+impl fmt::Display for CrossFeedStopPairRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "({}, {})", self.left, self.right)
+    }
+}
+
 /// Country-level or global rules spanning multiple GTFS feeds (even across different regions).
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CrossFeedRules {
     pub suppress_routes: Vec<TrackedRule<ConditionalSuppressRule>>,
-    pub link_transfers: Vec<TrackedRule<CrossFeedStopPairRule>>,
+    pub link_related_stops: Vec<TrackedRule<CrossFeedStopPairRule>>,
     pub force_stop_merges: Vec<TrackedRule<CrossFeedStopPairRule>>,
     pub forbid_stop_merges: Vec<TrackedRule<CrossFeedStopPairRule>>,
 }
@@ -34,7 +51,7 @@ impl CrossFeedRules {
 
     pub fn is_empty(&self) -> bool {
         self.suppress_routes.is_empty()
-            && self.link_transfers.is_empty()
+            && self.link_related_stops.is_empty()
             && self.force_stop_merges.is_empty()
             && self.forbid_stop_merges.is_empty()
     }
@@ -72,9 +89,9 @@ impl CrossFeedRules {
         self
     }
 
-    /// Explicitly links two stops across feeds as a transfer pair.
-    pub fn link_transfer(mut self, left: StopRef, right: StopRef) -> Self {
-        self.link_transfers
+    /// Explicitly links two stops across feeds as related stops.
+    pub fn link_related_stops(mut self, left: StopRef, right: StopRef) -> Self {
+        self.link_related_stops
             .push(TrackedRule::new(CrossFeedStopPairRule { left, right }));
         self
     }
@@ -96,8 +113,8 @@ impl CrossFeedRules {
     pub fn extend_from(&mut self, other: &Self) {
         self.suppress_routes
             .extend(other.suppress_routes.iter().cloned());
-        self.link_transfers
-            .extend(other.link_transfers.iter().cloned());
+        self.link_related_stops
+            .extend(other.link_related_stops.iter().cloned());
         self.force_stop_merges
             .extend(other.force_stop_merges.iter().cloned());
         self.forbid_stop_merges
@@ -108,7 +125,7 @@ impl CrossFeedRules {
         for entry in &self.suppress_routes {
             entry.reset();
         }
-        for entry in &self.link_transfers {
+        for entry in &self.link_related_stops {
             entry.reset();
         }
         for entry in &self.force_stop_merges {
@@ -152,74 +169,45 @@ impl CrossFeedRules {
                 && loaded_feeds.contains(&entry.rule.when_feed_present)
                 && entry.hits() == 0
             {
-                stale.push(format!(
-                    "cross_feed: suppress({}, {} when {} present)",
-                    entry.rule.target_feed, entry.rule.selector, entry.rule.when_feed_present
-                ));
+                stale.push(format!("cross_feed: {}", entry.rule));
             }
         }
-        for entry in &self.link_transfers {
-            if loaded_feeds.contains(&entry.rule.left.feed_id)
-                && loaded_feeds.contains(&entry.rule.right.feed_id)
-                && entry.hits() == 0
-            {
-                stale.push(format!(
-                    "cross_feed: link_transfer({}, {})",
-                    entry.rule.left, entry.rule.right
-                ));
-            }
-        }
-        for entry in &self.force_stop_merges {
-            if loaded_feeds.contains(&entry.rule.left.feed_id)
-                && loaded_feeds.contains(&entry.rule.right.feed_id)
-                && entry.hits() == 0
-            {
-                stale.push(format!(
-                    "cross_feed: force_stop_merge({}, {})",
-                    entry.rule.left, entry.rule.right
-                ));
-            }
-        }
-        for entry in &self.forbid_stop_merges {
-            if loaded_feeds.contains(&entry.rule.left.feed_id)
-                && loaded_feeds.contains(&entry.rule.right.feed_id)
-                && entry.hits() == 0
-            {
-                stale.push(format!(
-                    "cross_feed: forbid_stop_merge({}, {})",
-                    entry.rule.left, entry.rule.right
-                ));
-            }
-        }
+        collect_stale_pairs(&self.link_related_stops, "link_related_stops", loaded_feeds, &mut stale);
+        collect_stale_pairs(&self.force_stop_merges, "force_stop_merge", loaded_feeds, &mut stale);
+        collect_stale_pairs(&self.forbid_stop_merges, "forbid_stop_merge", loaded_feeds, &mut stale);
         stale
     }
 
     pub fn describe_all(&self) -> Vec<String> {
         let mut descriptions = Vec::new();
         for entry in &self.suppress_routes {
-            descriptions.push(format!(
-                "suppress_route({}: {} when {} present)",
-                entry.rule.target_feed, entry.rule.selector, entry.rule.when_feed_present
-            ));
+            descriptions.push(entry.rule.to_string());
         }
-        for entry in &self.link_transfers {
-            descriptions.push(format!(
-                "link_transfer({}, {})",
-                entry.rule.left, entry.rule.right
-            ));
+        for entry in &self.link_related_stops {
+            descriptions.push(format!("link_related_stops{}", entry.rule));
         }
         for entry in &self.force_stop_merges {
-            descriptions.push(format!(
-                "force_stop_merge({}, {})",
-                entry.rule.left, entry.rule.right
-            ));
+            descriptions.push(format!("force_stop_merge{}", entry.rule));
         }
         for entry in &self.forbid_stop_merges {
-            descriptions.push(format!(
-                "forbid_stop_merge({}, {})",
-                entry.rule.left, entry.rule.right
-            ));
+            descriptions.push(format!("forbid_stop_merge{}", entry.rule));
         }
         descriptions
+    }
+}
+
+fn collect_stale_pairs(
+    rules: &[TrackedRule<CrossFeedStopPairRule>],
+    label: &str,
+    loaded_feeds: &HashSet<String>,
+    out: &mut Vec<String>,
+) {
+    for entry in rules {
+        if loaded_feeds.contains(&entry.rule.left.feed_id)
+            && loaded_feeds.contains(&entry.rule.right.feed_id)
+            && entry.hits() == 0
+        {
+            out.push(format!("cross_feed: {label}{}", entry.rule));
+        }
     }
 }

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::Serialize;
 use transit_registry::{OsmId, TransitMode};
 
@@ -9,10 +11,22 @@ pub struct StopPinRule {
     pub osm_id: OsmId,
 }
 
+impl fmt::Display for StopPinRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "({}, {:?})", self.selector, self.osm_id)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StopPointPinRule {
     pub selector: StopSelector,
     pub point: [f64; 2],
+}
+
+impl fmt::Display for StopPointPinRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "({}, {:?})", self.selector, self.point)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -21,10 +35,22 @@ pub struct StopStringRule {
     pub value: String,
 }
 
+impl fmt::Display for StopStringRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "({}, {:?})", self.selector, self.value)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct RouteModeRule {
     pub selector: RouteSelector,
     pub mode: TransitMode,
+}
+
+impl fmt::Display for RouteModeRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "({}, {})", self.selector, self.mode.as_str())
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -33,125 +59,81 @@ pub struct StopPairRule {
     pub right: StopSelector,
 }
 
-/// Structured one-off overrides scoped to a single GTFS feed.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct FeedOverrides {
-    pub pin_stops: Vec<TrackedRule<StopPinRule>>,
-    pub pin_stop_points: Vec<TrackedRule<StopPointPinRule>>,
-    pub override_stop_coords: Vec<TrackedRule<StopPointPinRule>>,
-    pub override_stop_names: Vec<TrackedRule<StopStringRule>>,
-    pub override_stop_codes: Vec<TrackedRule<StopStringRule>>,
-    pub ignore_stops: Vec<TrackedRule<StopSelector>>,
-    pub ignore_routes: Vec<TrackedRule<RouteSelector>>,
-    pub override_route_modes: Vec<TrackedRule<RouteModeRule>>,
-    pub ignore_shapes: Vec<TrackedRule<RouteSelector>>,
-    pub raw_gtfs_shapes: Vec<TrackedRule<RouteSelector>>,
-    pub forbid_stop_merges: Vec<TrackedRule<StopPairRule>>,
-    pub force_stop_merges: Vec<TrackedRule<StopPairRule>>,
+impl fmt::Display for StopPairRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "({}, {})", self.left, self.right)
+    }
+}
+
+macro_rules! define_feed_overrides {
+    (
+        $(
+            $field:ident ($label:literal) : $rule_ty:ty => fn $builder:ident ( $($arg:ident : $arg_ty:ty),* ) => $construct:expr
+        ),* $(,)?
+    ) => {
+        /// Structured one-off overrides scoped to a single GTFS feed.
+        #[derive(Debug, Clone, Default, Serialize)]
+        pub struct FeedOverrides {
+            $( pub $field: Vec<TrackedRule<$rule_ty>>, )*
+        }
+
+        impl FeedOverrides {
+            pub fn is_empty(&self) -> bool {
+                true $( && self.$field.is_empty() )*
+            }
+
+            $(
+                pub fn $builder(&mut self, $($arg: $arg_ty),*) -> &mut Self {
+                    self.$field.push(TrackedRule::new($construct));
+                    self
+                }
+            )*
+
+            pub fn reset_hits(&self) {
+                $(
+                    for entry in &self.$field {
+                        entry.reset();
+                    }
+                )*
+            }
+
+            fn collect_descriptions(&self, feed_prefix: Option<&str>, only_stale: bool) -> Vec<String> {
+                let mut descriptions = Vec::new();
+                $(
+                    for entry in &self.$field {
+                        if !only_stale || entry.hits() == 0 {
+                            let body = format!("{}{}", $label, entry.rule);
+                            match feed_prefix {
+                                Some(feed_id) => descriptions.push(format!("{feed_id}: {body}")),
+                                None => descriptions.push(body),
+                            }
+                        }
+                    }
+                )*
+                descriptions
+            }
+        }
+    };
+}
+
+define_feed_overrides! {
+    pin_stops("pin_stop"): StopPinRule => fn pin_stop(selector: StopSelector, osm_id: OsmId) => StopPinRule { selector, osm_id },
+    pin_stop_points("pin_stop_point"): StopPointPinRule => fn pin_stop_point(selector: StopSelector, point: [f64; 2]) => StopPointPinRule { selector, point },
+    override_stop_coords("override_stop_coords"): StopPointPinRule => fn override_stop_coords(selector: StopSelector, point: [f64; 2]) => StopPointPinRule { selector, point },
+    override_stop_names("override_stop_name"): StopStringRule => fn override_stop_name(selector: StopSelector, name: impl Into<String>) => StopStringRule { selector, value: name.into() },
+    override_stop_codes("override_stop_code"): StopStringRule => fn override_stop_code(selector: StopSelector, code: impl Into<String>) => StopStringRule { selector, value: code.into() },
+    ignore_stops("ignore_stop"): StopSelector => fn ignore_stop(selector: StopSelector) => selector,
+    ignore_routes("ignore_route"): RouteSelector => fn ignore_route(selector: RouteSelector) => selector,
+    override_route_modes("override_route_mode"): RouteModeRule => fn override_route_mode(selector: RouteSelector, mode: TransitMode) => RouteModeRule { selector, mode },
+    ignore_shapes("ignore_shape"): RouteSelector => fn ignore_shape(selector: RouteSelector) => selector,
+    raw_gtfs_shapes("use_raw_gtfs_shape"): RouteSelector => fn use_raw_gtfs_shape(selector: RouteSelector) => selector,
+    forbid_stop_merges("forbid_stop_merge"): StopPairRule => fn forbid_stop_merge(left: StopSelector, right: StopSelector) => StopPairRule { left, right },
+    force_stop_merges("force_stop_merge"): StopPairRule => fn force_stop_merge(left: StopSelector, right: StopSelector) => StopPairRule { left, right },
 }
 
 impl FeedOverrides {
-    pub fn is_empty(&self) -> bool {
-        self.pin_stops.is_empty()
-            && self.pin_stop_points.is_empty()
-            && self.override_stop_coords.is_empty()
-            && self.override_stop_names.is_empty()
-            && self.override_stop_codes.is_empty()
-            && self.ignore_stops.is_empty()
-            && self.ignore_routes.is_empty()
-            && self.override_route_modes.is_empty()
-            && self.ignore_shapes.is_empty()
-            && self.raw_gtfs_shapes.is_empty()
-            && self.forbid_stop_merges.is_empty()
-            && self.force_stop_merges.is_empty()
-    }
-
-    pub fn pin_stop(&mut self, selector: StopSelector, osm_id: OsmId) -> &mut Self {
-        self.pin_stops
-            .push(TrackedRule::new(StopPinRule { selector, osm_id }));
-        self
-    }
-
-    pub fn pin_stop_point(&mut self, selector: StopSelector, point: [f64; 2]) -> &mut Self {
-        self.pin_stop_points
-            .push(TrackedRule::new(StopPointPinRule { selector, point }));
-        self
-    }
-
-    pub fn override_stop_coords(&mut self, selector: StopSelector, point: [f64; 2]) -> &mut Self {
-        self.override_stop_coords
-            .push(TrackedRule::new(StopPointPinRule { selector, point }));
-        self
-    }
-
-    pub fn override_stop_name(
-        &mut self,
-        selector: StopSelector,
-        name: impl Into<String>,
-    ) -> &mut Self {
-        self.override_stop_names
-            .push(TrackedRule::new(StopStringRule {
-                selector,
-                value: name.into(),
-            }));
-        self
-    }
-
-    pub fn override_stop_code(
-        &mut self,
-        selector: StopSelector,
-        code: impl Into<String>,
-    ) -> &mut Self {
-        self.override_stop_codes
-            .push(TrackedRule::new(StopStringRule {
-                selector,
-                value: code.into(),
-            }));
-        self
-    }
-
-    pub fn ignore_stop(&mut self, selector: StopSelector) -> &mut Self {
-        self.ignore_stops.push(TrackedRule::new(selector));
-        self
-    }
-
-    pub fn ignore_route(&mut self, selector: RouteSelector) -> &mut Self {
-        self.ignore_routes.push(TrackedRule::new(selector));
-        self
-    }
-
     pub fn ignore_agency(&mut self, agency_id: impl Into<String>) -> &mut Self {
-        self.ignore_routes
-            .push(TrackedRule::new(RouteSelector::agency(agency_id)));
-        self
-    }
-
-    pub fn override_route_mode(&mut self, selector: RouteSelector, mode: TransitMode) -> &mut Self {
-        self.override_route_modes
-            .push(TrackedRule::new(RouteModeRule { selector, mode }));
-        self
-    }
-
-    pub fn ignore_shape(&mut self, selector: RouteSelector) -> &mut Self {
-        self.ignore_shapes.push(TrackedRule::new(selector));
-        self
-    }
-
-    pub fn use_raw_gtfs_shape(&mut self, selector: RouteSelector) -> &mut Self {
-        self.raw_gtfs_shapes.push(TrackedRule::new(selector));
-        self
-    }
-
-    pub fn forbid_stop_merge(&mut self, left: StopSelector, right: StopSelector) -> &mut Self {
-        self.forbid_stop_merges
-            .push(TrackedRule::new(StopPairRule { left, right }));
-        self
-    }
-
-    pub fn force_stop_merge(&mut self, left: StopSelector, right: StopSelector) -> &mut Self {
-        self.force_stop_merges
-            .push(TrackedRule::new(StopPairRule { left, right }));
-        self
+        self.ignore_route(RouteSelector::agency(agency_id))
     }
 
     pub fn is_route_ignored(
@@ -365,21 +347,6 @@ impl FeedOverrides {
             })
     }
 
-    pub fn reset_hits(&self) {
-        reset_all(&self.pin_stops);
-        reset_all(&self.pin_stop_points);
-        reset_all(&self.override_stop_coords);
-        reset_all(&self.override_stop_names);
-        reset_all(&self.override_stop_codes);
-        reset_all(&self.ignore_stops);
-        reset_all(&self.ignore_routes);
-        reset_all(&self.override_route_modes);
-        reset_all(&self.ignore_shapes);
-        reset_all(&self.raw_gtfs_shapes);
-        reset_all(&self.forbid_stop_merges);
-        reset_all(&self.force_stop_merges);
-    }
-
     /// Returns descriptions of every override that fired 0 times during a build.
     pub fn stale_descriptions(&self, feed_id: &str) -> Vec<String> {
         self.collect_descriptions(Some(feed_id), true)
@@ -388,102 +355,5 @@ impl FeedOverrides {
     /// Formats all configured overrides for `transit-matcher config show / diff`.
     pub fn describe_all(&self) -> Vec<String> {
         self.collect_descriptions(None, false)
-    }
-
-    fn collect_descriptions(&self, feed_prefix: Option<&str>, only_stale: bool) -> Vec<String> {
-        let mut descriptions = Vec::new();
-        let mut push = |hits: usize, text: String| {
-            if !only_stale || hits == 0 {
-                match feed_prefix {
-                    Some(feed_id) => descriptions.push(format!("{feed_id}: {text}")),
-                    None => descriptions.push(text),
-                }
-            }
-        };
-
-        for entry in &self.pin_stops {
-            push(
-                entry.hits(),
-                format!("pin_stop({}, {:?})", entry.rule.selector, entry.rule.osm_id),
-            );
-        }
-        for entry in &self.pin_stop_points {
-            push(
-                entry.hits(),
-                format!(
-                    "pin_stop_point({}, {:?})",
-                    entry.rule.selector, entry.rule.point
-                ),
-            );
-        }
-        for entry in &self.override_stop_coords {
-            push(
-                entry.hits(),
-                format!(
-                    "override_stop_coords({}, {:?})",
-                    entry.rule.selector, entry.rule.point
-                ),
-            );
-        }
-        for entry in &self.override_stop_names {
-            push(
-                entry.hits(),
-                format!(
-                    "override_stop_name({}, {:?})",
-                    entry.rule.selector, entry.rule.value
-                ),
-            );
-        }
-        for entry in &self.override_stop_codes {
-            push(
-                entry.hits(),
-                format!(
-                    "override_stop_code({}, {:?})",
-                    entry.rule.selector, entry.rule.value
-                ),
-            );
-        }
-        for entry in &self.ignore_stops {
-            push(entry.hits(), format!("ignore_stop({})", entry.rule));
-        }
-        for entry in &self.ignore_routes {
-            push(entry.hits(), format!("ignore_route({})", entry.rule));
-        }
-        for entry in &self.override_route_modes {
-            push(
-                entry.hits(),
-                format!(
-                    "override_route_mode({}, {})",
-                    entry.rule.selector,
-                    entry.rule.mode.as_str()
-                ),
-            );
-        }
-        for entry in &self.ignore_shapes {
-            push(entry.hits(), format!("ignore_shape({})", entry.rule));
-        }
-        for entry in &self.raw_gtfs_shapes {
-            push(entry.hits(), format!("use_raw_gtfs_shape({})", entry.rule));
-        }
-        for entry in &self.forbid_stop_merges {
-            push(
-                entry.hits(),
-                format!("forbid_stop_merge({}, {})", entry.rule.left, entry.rule.right),
-            );
-        }
-        for entry in &self.force_stop_merges {
-            push(
-                entry.hits(),
-                format!("force_stop_merge({}, {})", entry.rule.left, entry.rule.right),
-            );
-        }
-
-        descriptions
-    }
-}
-
-fn reset_all<T>(rules: &[TrackedRule<T>]) {
-    for entry in rules {
-        entry.reset();
     }
 }

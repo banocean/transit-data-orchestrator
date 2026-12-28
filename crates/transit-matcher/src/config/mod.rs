@@ -4,6 +4,8 @@ pub mod names;
 pub mod overrides;
 pub mod spec;
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 pub use transit_registry::platforms::PlatformModes;
 pub use transit_registry::stops::StopPlacement;
@@ -199,17 +201,33 @@ pub struct StopMatchOptions {
     pub polygon_platform_bonus_m: f64,
 }
 
-/// Controls canonical stop deduplication and transfer hub linking.
+/// Controls canonical stop deduplication and related-stop grouping.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StopMergeConfig {
     /// Merge stops that resolve to the same shared OSM station/platform anchor.
     pub merge_same_platform: bool,
     /// Radius (m) within which same-name, non-conflicting-code stops may merge.
     pub merge_same_name_radius_m: f64,
-    /// Radius (m) within which sibling/hub stops sharing a group key are linked as transfers.
-    pub transfer_link_radius_m: f64,
+    /// Radius (m) within which sibling stops sharing a group key are linked as related stops.
+    pub related_stop_link_radius_m: f64,
     /// Also link stops that share an explicit GTFS `parent_station` within the same feed.
     pub use_gtfs_parent_station: bool,
+    /// Mode groups whose stops may merge into a single canonical stop (e.g. surface street modes
+    /// sharing bays/platforms). Stops of identical mode can always merge.
+    pub mergeable_mode_groups: Vec<Vec<TransitMode>>,
+}
+
+impl StopMergeConfig {
+    /// Returns `true` if stops of `left` and `right` modes are allowed to merge into one
+    /// canonical stop.
+    pub fn modes_can_merge(&self, left: TransitMode, right: TransitMode) -> bool {
+        if left == right {
+            return true;
+        }
+        self.mergeable_mode_groups
+            .iter()
+            .any(|group| group.contains(&left) && group.contains(&right))
+    }
 }
 
 /// Radii controlling OSM station anatomy extraction and association.
@@ -243,10 +261,11 @@ pub struct StopNameOptions {
     pub preserve_code_display_casing: bool,
 }
 
-/// Complete, fully inspectable matching configuration with zero hidden constants.
+/// Complete, fully inspectable matching configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MatchConfig {
-    pub include_buses: bool,
+    /// Transit modes enabled for GTFS ingestion and OSM extraction.
+    pub included_modes: BTreeSet<TransitMode>,
     pub sample_step_m: f64,
     pub bbox_margin_deg: f64,
     pub modes: ModeRules,
@@ -258,6 +277,27 @@ pub struct MatchConfig {
 }
 
 impl MatchConfig {
+    /// Returns `true` if `mode` is enabled in `included_modes`.
+    pub fn includes_mode(&self, mode: TransitMode) -> bool {
+        self.included_modes.contains(&mode)
+    }
+
+    /// Returns `true` if any road-based mode (`Bus` or `Trolleybus`) is enabled.
+    pub fn includes_road_modes(&self) -> bool {
+        self.includes_mode(TransitMode::Bus) || self.includes_mode(TransitMode::Trolleybus)
+    }
+
+    /// Removes the given modes from `included_modes`.
+    pub fn exclude_modes(&mut self, modes: &[TransitMode]) {
+        for mode in modes {
+            self.included_modes.remove(mode);
+        }
+    }
+
+    /// Replaces `included_modes` with the provided set of transit modes.
+    pub fn set_included_modes(&mut self, modes: impl IntoIterator<Item = TransitMode>) {
+        self.included_modes = modes.into_iter().collect();
+    }
     /// Excludes `OsmPlatformCenter` snapping for the given modes (keeping stops on exact OSM
     /// station/stop nodes while still linking compatible platforms via `platform_linking`).
     pub fn exclude_platform_snapping(&mut self, modes: &[TransitMode]) {
@@ -294,21 +334,23 @@ impl MatchConfig {
         }
     }
 
-    /// Maps standard and extended GTFS `route_type` codes to [`TransitMode`].
+    /// Maps standard and extended GTFS `route_type` codes to [`TransitMode`], returning `None`
+    /// if the resolved mode is not enabled in `included_modes`.
     pub fn gtfs_route_mode(&self, route_type: i32) -> Option<TransitMode> {
-        match route_type {
-            0 | 900..=999 => Some(TransitMode::Tram),
-            1 | 400..=404 | 406..=499 => Some(TransitMode::Subway),
-            2 | 100..=199 => Some(TransitMode::Rail),
-            3 | 200..=299 | 700..=799 if self.include_buses => Some(TransitMode::Bus),
-            4 | 1000..=1099 | 1200 => Some(TransitMode::Ferry),
-            5 => Some(TransitMode::CableTram),
-            6 | 1300..=1399 => Some(TransitMode::AerialLift),
-            7 | 1400 => Some(TransitMode::Funicular),
-            11 | 800 if self.include_buses => Some(TransitMode::Trolleybus),
-            12 | 405 => Some(TransitMode::Monorail),
-            _ => None,
-        }
+        let mode = match route_type {
+            0 | 900..=999 => TransitMode::Tram,
+            1 | 400..=404 | 406..=499 => TransitMode::Subway,
+            2 | 100..=199 => TransitMode::Rail,
+            3 | 200..=299 | 700..=799 => TransitMode::Bus,
+            4 | 1000..=1099 | 1200 => TransitMode::Ferry,
+            5 => TransitMode::CableTram,
+            6 | 1300..=1399 => TransitMode::AerialLift,
+            7 | 1400 => TransitMode::Funicular,
+            11 | 800 => TransitMode::Trolleybus,
+            12 | 405 => TransitMode::Monorail,
+            _ => return None,
+        };
+        self.includes_mode(mode).then_some(mode)
     }
 
     /// Resolves an OSM `railway=*` tag value to its owning [`TransitMode`].
@@ -321,7 +363,7 @@ impl MatchConfig {
 
     /// Returns `true` if an OSM `highway=*` way belongs to the road/bus graph.
     pub fn osm_highway_matches_bus(&self, highway: &str, bus_access: bool) -> bool {
-        if !self.include_buses {
+        if !self.includes_road_modes() {
             return false;
         }
         let rule = &self.modes.bus;
@@ -332,7 +374,6 @@ impl MatchConfig {
     }
 
     /// Returns `true` if `mode` may snap to or link with a platform/stop having `platform_modes`.
-    #[inline]
     pub fn mode_accepts_platform(&self, mode: TransitMode, platform_modes: PlatformModes) -> bool {
         self.modes
             .get(mode)
@@ -349,7 +390,9 @@ impl MatchConfig {
         };
         let mut merged = first.clone();
         for config in iter {
-            merged.include_buses |= config.include_buses;
+            merged
+                .included_modes
+                .extend(config.included_modes.iter().copied());
             merged.bbox_margin_deg = merged.bbox_margin_deg.max(config.bbox_margin_deg);
             for mode in ALL_TRANSIT_MODES {
                 let destination = merged.modes.get_mut(mode);
@@ -422,8 +465,8 @@ impl MatchConfig {
             self.stop_merging.merge_same_name_radius_m,
         )?;
         check_non_negative(
-            "stop_merging.transfer_link_radius_m",
-            self.stop_merging.transfer_link_radius_m,
+            "stop_merging.related_stop_link_radius_m",
+            self.stop_merging.related_stop_link_radius_m,
         )?;
         check_positive(
             "station_anatomy.station_name_radius_m",
@@ -581,10 +624,8 @@ mod tests {
         assert_eq!(config.gtfs_route_mode(12), Some(TransitMode::Monorail));
         assert_eq!(config.gtfs_route_mode(405), Some(TransitMode::Monorail));
 
-        let no_bus = MatchConfig {
-            include_buses: false,
-            ..Default::default()
-        };
+        let mut no_bus = MatchConfig::default();
+        no_bus.exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
         assert_eq!(no_bus.gtfs_route_mode(3), None);
         assert_eq!(no_bus.gtfs_route_mode(11), None);
         assert_eq!(no_bus.gtfs_route_mode(2), Some(TransitMode::Rail));

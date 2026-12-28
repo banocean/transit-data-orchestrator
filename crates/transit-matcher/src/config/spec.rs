@@ -154,7 +154,9 @@ impl RegionSpec {
 
     /// Returns `true` if any feed in this region requires road/bus OSM ways.
     pub fn needs_buses(&self) -> bool {
-        self.feeds.iter().any(|feed| feed.config.include_buses)
+        self.feeds
+            .iter()
+            .any(|feed| feed.config.includes_road_modes())
     }
 
     pub fn osm_paths(&self, osm_dir: &Path) -> Vec<PathBuf> {
