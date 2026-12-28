@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use transit_registry::schedules::ScheduleStore;
 use transit_registry::snapshot::TransitSnapshot;
-use transit_registry::{FeedId, TransitRegistryBuilder};
+use transit_registry::{FeedId, TransitMode, TransitRegistryBuilder};
 
 pub use config::{
     Catalog, CountrySpec, CrossFeedRules, FeedHooks, FeedOverrides, FeedProfile, MatchConfig,
@@ -69,7 +69,8 @@ pub fn run_execution_plan(
     if options.no_buses_override {
         for region in &mut plan {
             for feed in &mut region.feeds {
-                feed.config.include_buses = false;
+                feed.config
+                    .exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
             }
         }
     }
@@ -146,7 +147,9 @@ pub fn run_adhoc(
                 .with_priority((index as u8).saturating_add(feed_priority::PRIMARY_METROPOLITAN)),
         };
         if options.no_buses_override {
-            profile.config.include_buses = false;
+            profile
+                .config
+                .exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
         }
         profile.overrides.reset_hits();
         profile.validate()?;
