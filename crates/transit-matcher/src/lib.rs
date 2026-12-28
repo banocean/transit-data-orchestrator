@@ -2,6 +2,7 @@ pub mod config;
 pub mod error;
 pub mod fast_hash;
 pub mod geo;
+pub mod gtfs;
 pub mod profiles;
 
 pub use config::{
