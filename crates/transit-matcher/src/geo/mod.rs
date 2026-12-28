@@ -10,7 +10,9 @@ pub use primitives::{
     centroid_of, distance_meters, project_point_to_segment, project_point_to_segment_xy,
     unit_vector_meters, unit_vector_xy,
 };
-pub use projection::{BoundingBox, LocalProjection, is_valid_wgs84};
+pub use projection::{
+    BoundingBox, LocalProjection, cell_coords, is_valid_wgs84, uniform_grid_step,
+};
 pub use shapes::{
     point_in_ring, point_to_shape_distance_meters, shape_bounding_box, shape_center, stitch_rings,
 };

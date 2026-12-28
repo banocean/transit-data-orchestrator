@@ -1,6 +1,5 @@
 use super::{METERS_PER_DEGREE_LAT, METERS_PER_DEGREE_LNG_EQUATOR};
 
-#[inline]
 pub fn distance_meters(from: [f64; 2], to: [f64; 2]) -> f64 {
     let mean_lat_radians = ((from[1] + to[1]) * 0.5).to_radians();
     let delta_x = (from[0] - to[0]) * METERS_PER_DEGREE_LNG_EQUATOR * mean_lat_radians.cos();
@@ -9,7 +8,6 @@ pub fn distance_meters(from: [f64; 2], to: [f64; 2]) -> f64 {
     (delta_x * delta_x + delta_y * delta_y).sqrt()
 }
 
-#[inline]
 pub fn unit_vector_meters(from: [f64; 2], to: [f64; 2]) -> Option<[f64; 2]> {
     let mean_lat_radians = ((from[1] + to[1]) * 0.5).to_radians();
     let delta_x = (to[0] - from[0]) * METERS_PER_DEGREE_LNG_EQUATOR * mean_lat_radians.cos();
@@ -23,7 +21,6 @@ pub fn unit_vector_meters(from: [f64; 2], to: [f64; 2]) -> Option<[f64; 2]> {
     }
 }
 
-#[inline]
 pub fn unit_vector_xy(from: [f64; 2], to: [f64; 2]) -> Option<[f64; 2]> {
     let delta_x = to[0] - from[0];
     let delta_y = to[1] - from[1];
@@ -69,7 +66,6 @@ pub fn project_point_to_segment(
     (projected, distance_meters(point, projected))
 }
 
-#[inline]
 pub fn project_point_to_segment_xy(
     point: [f64; 2],
     start: [f64; 2],

@@ -139,13 +139,32 @@ impl LocalProjection {
 }
 
 /// Validates that a WGS84 coordinate is finite, in range, and not the common `(0.0, 0.0)` sentinel.
-#[inline]
 pub fn is_valid_wgs84(lng: f64, lat: f64) -> bool {
     lng.is_finite()
         && lat.is_finite()
         && (-180.0..=180.0).contains(&lng)
         && (-90.0..=90.0).contains(&lat)
         && !(lng.abs() < 1e-6 && lat.abs() < 1e-6)
+}
+
+/// Computes a uniform `(lng_deg, lat_deg)` spatial grid step sized for `radius_m` across all
+/// given points so 3x3 neighbor cell lookups never miss pairs within `radius_m`.
+pub fn uniform_grid_step(points: impl Iterator<Item = [f64; 2]>, radius_m: f64) -> (f64, f64) {
+    let lat_deg = (radius_m / METERS_PER_DEGREE_LAT).max(1e-4);
+    let min_cos = points
+        .map(|point| point[1].to_radians().cos().abs())
+        .fold(1.0_f64, f64::min)
+        .max(0.15);
+    let lng_deg = (radius_m / (METERS_PER_DEGREE_LNG_EQUATOR * min_cos)).max(1e-4);
+    (lng_deg, lat_deg)
+}
+
+/// Maps a WGS84 `[lng, lat]` point to integer grid cell coordinates for a uniform grid step.
+pub fn cell_coords(point: [f64; 2], lng_deg: f64, lat_deg: f64) -> (i64, i64) {
+    (
+        (point[0] / lng_deg).floor() as i64,
+        (point[1] / lat_deg).floor() as i64,
+    )
 }
 
 #[cfg(test)]
