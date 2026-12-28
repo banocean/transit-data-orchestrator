@@ -190,6 +190,119 @@ struct CompactDeparture {
     dwell_sec: u16,
 }
 
+/// Streaming builder for [`ScheduleStore`] that interns trip metadata and writes
+/// compact 16-byte `Copy` departures directly, avoiding intermediate heap-allocated [`Departure`]s.
+pub struct ScheduleStoreBuilder {
+    pub calendars: Vec<ServiceCalendar>,
+    strings: StringPoolBuilder,
+    platform_codes: StringPoolBuilder,
+    trips: Vec<TripMeta>,
+    trip_dedup: HashMap<TripMeta, u32>,
+    groups: Vec<Vec<CompactDeparture>>,
+    total_departures: usize,
+}
+
+impl ScheduleStoreBuilder {
+    pub fn new(stop_count: usize) -> Self {
+        Self {
+            calendars: Vec::new(),
+            strings: StringPoolBuilder::new(),
+            platform_codes: StringPoolBuilder::new(),
+            trips: Vec::new(),
+            trip_dedup: HashMap::new(),
+            groups: vec![Vec::new(); stop_count],
+            total_departures: 0,
+        }
+    }
+
+    #[inline]
+    pub fn departure_count(&self) -> usize {
+        self.total_departures
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn intern_trip(
+        &mut self,
+        feed_id: FeedId,
+        service_id: u32,
+        trip_id: &str,
+        route_id: Option<RouteId>,
+        route_short_name: &str,
+        headsign: &str,
+        mode: TransitMode,
+    ) -> u32 {
+        let meta = TripMeta {
+            feed_id,
+            service_id,
+            trip_id: self.strings.intern(trip_id),
+            route_id,
+            route_short_name: self.strings.intern(route_short_name),
+            headsign: self.strings.intern(headsign),
+            mode,
+        };
+        *self.trip_dedup.entry(meta).or_insert_with(|| {
+            let index = self.trips.len() as u32;
+            self.trips.push(meta);
+            index
+        })
+    }
+
+    pub fn intern_platform_code(&mut self, code: &str) -> Option<NonZeroU32> {
+        if code.is_empty() {
+            return None;
+        }
+        self.platform_codes
+            .intern(code)
+            .0
+            .checked_add(1)
+            .and_then(NonZeroU32::new)
+    }
+
+    #[inline]
+    pub fn push_departure(
+        &mut self,
+        stop_id: CanonicalStopId,
+        trip_index: u32,
+        departure_sec: u32,
+        arrival_sec: u32,
+        platform_code: Option<NonZeroU32>,
+    ) {
+        let dwell_sec = departure_sec
+            .saturating_sub(arrival_sec)
+            .min(u16::MAX as u32) as u16;
+        if let Some(group) = self.groups.get_mut(stop_id.0 as usize) {
+            group.push(CompactDeparture {
+                trip_index,
+                departure_sec,
+                platform_code,
+                dwell_sec,
+            });
+            self.total_departures += 1;
+        }
+    }
+
+    pub fn finalize(mut self) -> ScheduleStore {
+        self.calendars
+            .sort_unstable_by_key(|calendar| calendar.service_id);
+        for calendar in &mut self.calendars {
+            calendar.added_dates.sort_unstable();
+            calendar.added_dates.dedup();
+            calendar.removed_dates.sort_unstable();
+            calendar.removed_dates.dedup();
+        }
+        for group in &mut self.groups {
+            group.sort_unstable_by_key(|compact_departure| compact_departure.departure_sec);
+        }
+        ScheduleStore {
+            calendars: self.calendars.into_boxed_slice(),
+            strings: self.strings.finalize(),
+            platform_codes: self.platform_codes.finalize(),
+            trips: self.trips.into_boxed_slice(),
+            departures_by_stop: Csr::from_vecs(self.groups),
+        }
+    }
+}
+
 /// Finalized, CSR-indexed departure timetable per `CanonicalStopId` + `ServiceCalendar` table.
 /// Handles both same-day services and yesterday's `>= 24:00:00` overnight trips seamlessly.
 #[derive(Debug, Clone, Serialize, Deserialize)]
