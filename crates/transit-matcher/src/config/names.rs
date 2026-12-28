@@ -5,17 +5,12 @@ use transit_registry::stops::{GtfsStopRef, StopPlacement};
 
 use super::StopNameOptions;
 
-/// Composable, language-aware stop/station naming policy.
-///
-/// Kept separate from [`crate::config::FeedHooks`] so country/language rules (Polish, Finnish,
-/// German, Czech, etc.) compose cleanly as plain data without OO self-dispatch traps or
-/// leaking language hacks into generic matching code.
+/// Composable, language-aware stop and station naming policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamePolicy {
-    /// Human-readable name (e.g. `"generic"`, `"polish"`, `"finnish"`, `"german"`).
+    /// Human-readable policy name (e.g. `"generic"`, `"polish"`, `"finnish"`, `"german"`).
     pub name: String,
-    /// Token-level abbreviation expansions applied during `normalize_stop_name`
-    /// (e.g. Polish `("dw.", "dworzec")`, German `("bhf.", "bahnhof")`).
+    /// Token-level abbreviation expansions applied during `normalize_stop_name`.
     pub abbreviations: Vec<(String, String)>,
     /// Leading prefixes stripped in `normalize_station_name` (lowercase, with trailing space).
     pub station_prefixes: Vec<String>,
@@ -27,7 +22,7 @@ pub struct NamePolicy {
     pub noisy_station_prefixes: Vec<String>,
     /// Trailing operator/station tags penalized when choosing a canonical merged display name.
     pub trailing_operator_tags: Vec<String>,
-    /// Strip Polish depot prefixes like `"R-2"` (`r-<digits>`) from stop-group keys.
+    /// Strip depot prefixes like `"R-2"` (`r-<digits>`) from stop-group keys.
     pub strip_depot_r_prefix: bool,
 }
 
@@ -52,110 +47,11 @@ impl NamePolicy {
         }
     }
 
-    /// Polish transit naming conventions (ZTM/WTP, MPK, PKP, WKD, SKM, ZKM, GZM).
-    pub fn polish() -> Self {
-        Self {
-            name: "polish".to_string(),
-            abbreviations: vec![
-                ("dw.".into(), "dworzec".into()),
-                ("pl.".into(), "plac".into()),
-                ("al.".into(), "aleja".into()),
-                ("os.".into(), "osiedle".into()),
-                ("ul.".into(), "ulica".into()),
-                ("r.".into(), "rondo".into()),
-                ("św.".into(), "świętego".into()),
-                ("ks.".into(), "księdza".into()),
-                ("gen.".into(), "generała".into()),
-            ],
-            station_prefixes: vec![
-                "dworzec pkp ".into(),
-                "stacja kolejowa ".into(),
-                "stacja ".into(),
-                "pkp ".into(),
-            ],
-            group_prefixes: vec![
-                "metro".into(),
-                "pkp".into(),
-                "wkd".into(),
-                "skm".into(),
-                "stacja".into(),
-            ],
-            group_suffix_words: vec!["wkd".into(), "pkp".into(), "skm".into()],
-            noisy_station_prefixes: vec![
-                "dworzec pkp ".into(),
-                "pkp ".into(),
-                "dw. pkp ".into(),
-                "stacja ".into(),
-            ],
-            trailing_operator_tags: vec!["wkd".into(), "pkp".into(), "skm".into()],
-            strip_depot_r_prefix: true,
-        }
-    }
-
-    /// Finnish transit naming conventions (HSL / VR).
-    pub fn finnish() -> Self {
-        Self {
-            name: "finnish".to_string(),
-            abbreviations: vec![("as.".into(), "asema".into())],
-            station_prefixes: Vec::new(),
-            group_prefixes: vec!["metro".into()],
-            group_suffix_words: vec![
-                "asema".into(),
-                "as.".into(),
-                "rautatieasema".into(),
-                "terminaali".into(),
-                "tulo".into(),
-            ],
-            noisy_station_prefixes: Vec::new(),
-            trailing_operator_tags: vec!["asema".into()],
-            strip_depot_r_prefix: false,
-        }
-    }
-
-    /// German/Austrian transit naming conventions (VBB, BVG, Wiener Linien, DB).
-    pub fn german() -> Self {
-        Self {
-            name: "german".to_string(),
-            abbreviations: vec![
-                ("str.".into(), "straße".into()),
-                ("bhf.".into(), "bahnhof".into()),
-                ("bhf".into(), "bahnhof".into()),
-                ("hbf.".into(), "hauptbahnhof".into()),
-                ("hbf".into(), "hauptbahnhof".into()),
-                ("pl.".into(), "platz".into()),
-            ],
-            station_prefixes: vec!["bahnhof ".into(), "s+u ".into(), "u ".into(), "s ".into()],
-            group_prefixes: vec!["s+u".into(), "s".into(), "u".into(), "bahnhof".into()],
-            group_suffix_words: vec!["bahnhof".into()],
-            noisy_station_prefixes: vec!["s+u ".into()],
-            trailing_operator_tags: vec!["bahnhof".into()],
-            strip_depot_r_prefix: false,
-        }
-    }
-
-    /// Czech/Slovak transit naming conventions (PID, IDS BK).
-    pub fn czech_slovak() -> Self {
-        Self {
-            name: "czech_slovak".to_string(),
-            abbreviations: vec![
-                ("nám.".into(), "náměstí".into()),
-                ("nádr.".into(), "nádraží".into()),
-                ("ul.".into(), "ulice".into()),
-            ],
-            station_prefixes: vec!["stanice ".into(), "žst. ".into()],
-            group_prefixes: vec!["metro".into(), "stanice".into()],
-            group_suffix_words: Vec::new(),
-            noisy_station_prefixes: vec!["žst. ".into()],
-            trailing_operator_tags: Vec::new(),
-            strip_depot_r_prefix: false,
-        }
-    }
-
     /// Normalizes punctuation, whitespace, casing, and configured language abbreviations.
     pub fn normalize_stop_name(&self, raw_name: &str) -> String {
         let cleaned: String = raw_name
             .chars()
-            .map(|ch| match ch {
+            .map(|character| match character {
                 '(' | ')' | '[' | ']' | ',' => ' ',
                 other => other,
             })
@@ -167,7 +63,7 @@ impl NamePolicy {
             .map(|token| {
                 self.abbreviations
                     .iter()
-                    .find(|(abbr, _)| abbr == token)
+                    .find(|(abbreviation, _)| abbreviation == token)
                     .map(|(_, expanded)| expanded.as_str())
                     .unwrap_or(token)
             })
@@ -244,17 +140,17 @@ impl NamePolicy {
         raw: &str,
         options: &StopNameOptions,
     ) -> (Vec<String>, bool) {
-        let mut no_parens = String::with_capacity(raw.len());
+        let mut without_parentheses = String::with_capacity(raw.len());
         let mut depth = 0u32;
-        for ch in raw.chars() {
-            match ch {
+        for character in raw.chars() {
+            match character {
                 '(' => depth += 1,
                 ')' => depth = depth.saturating_sub(1),
-                _ if depth == 0 => no_parens.push(ch),
+                _ if depth == 0 => without_parentheses.push(character),
                 _ => {}
             }
         }
-        let normalized = self.normalize_stop_name(&no_parens);
+        let normalized = self.normalize_stop_name(&without_parentheses);
         let mut tokens: Vec<String> = normalized.split_whitespace().map(str::to_string).collect();
 
         if options.strip_group_bay_code
@@ -323,7 +219,7 @@ impl NamePolicy {
     }
 
     /// Picks a clean canonical `display_name` when multiple GTFS stops merge into one stop,
-    /// breaking ties using feed priority (`min_priority_by_name`).
+    /// breaking ties using feed priority (lower value = higher priority).
     pub fn choose_merged_display_name(
         &self,
         refs: &[GtfsStopRef],
@@ -368,27 +264,29 @@ impl NamePolicy {
 
         stats
             .into_iter()
-            .min_by(|(name_a, (count_a, prio_a)), (name_b, (count_b, prio_b))| {
-                let key_a = (
-                    name_a.contains('('),
-                    self.has_noisy_station_prefix(name_a),
-                    self.has_trailing_operator_tag(name_a),
-                    name_a.chars().count(),
-                    *prio_a,
-                    std::cmp::Reverse(*count_a),
-                    *name_a,
-                );
-                let key_b = (
-                    name_b.contains('('),
-                    self.has_noisy_station_prefix(name_b),
-                    self.has_trailing_operator_tag(name_b),
-                    name_b.chars().count(),
-                    *prio_b,
-                    std::cmp::Reverse(*count_b),
-                    *name_b,
-                );
-                key_a.cmp(&key_b)
-            })
+            .min_by(
+                |(name_a, (count_a, priority_a)), (name_b, (count_b, priority_b))| {
+                    let key_a = (
+                        name_a.contains('('),
+                        self.has_noisy_station_prefix(name_a),
+                        self.has_trailing_operator_tag(name_a),
+                        name_a.chars().count(),
+                        *priority_a,
+                        std::cmp::Reverse(*count_a),
+                        *name_a,
+                    );
+                    let key_b = (
+                        name_b.contains('('),
+                        self.has_noisy_station_prefix(name_b),
+                        self.has_trailing_operator_tag(name_b),
+                        name_b.chars().count(),
+                        *priority_b,
+                        std::cmp::Reverse(*count_b),
+                        *name_b,
+                    );
+                    key_a.cmp(&key_b)
+                },
+            )
             .map(|(name, _)| name.to_string())
     }
 }
@@ -397,12 +295,14 @@ impl NamePolicy {
 pub fn codes_conflict(left: Option<&str>, right: Option<&str>) -> bool {
     match (left, right) {
         (Some(left_code), Some(right_code)) => {
-            let a = left_code.trim().to_ascii_lowercase();
-            let b = right_code.trim().to_ascii_lowercase();
-            if a.is_empty() || b.is_empty() {
+            let left_normalized = left_code.trim().to_ascii_lowercase();
+            let right_normalized = right_code.trim().to_ascii_lowercase();
+            if left_normalized.is_empty() || right_normalized.is_empty() {
                 return false;
             }
-            a != b && a.trim_start_matches('0') != b.trim_start_matches('0')
+            left_normalized != right_normalized
+                && left_normalized.trim_start_matches('0')
+                    != right_normalized.trim_start_matches('0')
         }
         _ => false,
     }
@@ -418,7 +318,7 @@ fn is_embedded_code_token(token: &str, min_digits: usize) -> bool {
 fn strip_last_token(name: &str) -> (&str, &str) {
     let trimmed = name.trim();
     match trimmed.rfind(char::is_whitespace) {
-        Some(idx) => (trimmed[..idx].trim_end(), trimmed[idx..].trim_start()),
+        Some(index) => (trimmed[..index].trim_end(), trimmed[index..].trim_start()),
         None => ("", trimmed),
     }
 }
@@ -428,39 +328,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn polish_normalizer_handles_abbreviations_and_depots_without_affecting_generic() {
-        let polish = NamePolicy::polish();
-        let generic = NamePolicy::generic();
-        let opts = StopNameOptions::default();
+    fn custom_policy_expands_abbreviations_and_strips_prefixes_without_affecting_generic() {
+        let mut custom = NamePolicy::generic();
+        custom.name = "custom".to_string();
+        custom.abbreviations = vec![("st.".into(), "station".into())];
+        custom.station_prefixes = vec!["central ".into()];
+        custom.group_suffix_words = vec!["rail".into()];
+        custom.strip_depot_r_prefix = true;
 
-        assert_eq!(polish.normalize_stop_name("Dw. Centralny"), "dworzec centralny");
-        assert_eq!(polish.normalize_stop_name("R. Daszyńskiego"), "rondo daszyńskiego");
-        assert_eq!(generic.normalize_stop_name("R. Luxemburg"), "r. luxemburg");
+        let generic = NamePolicy::generic();
+        let options = StopNameOptions::default();
+
+        assert_eq!(custom.normalize_stop_name("St. North"), "station north");
+        assert_eq!(generic.normalize_stop_name("St. North"), "st. north");
+        assert_eq!(custom.normalize_station_name("Central Hub"), "hub");
         assert_eq!(
-            polish.normalize_station_name("Dworzec PKP Warszawa Zachodnia"),
-            "warszawa zachodnia"
+            custom.stop_group_key("R-2 Depot East", &options),
+            custom.stop_group_key("Depot East", &options)
         );
         assert_eq!(
-            polish.stop_group_key("R-2 Zajezdnia Praga", &opts),
-            polish.stop_group_key("Zajezdnia Praga", &opts)
+            custom.stop_group_key("Metro Alpha", &options),
+            custom.stop_group_key("Alpha", &options)
         );
         assert_eq!(
-            polish.stop_group_key("Metro Politechnika", &opts),
-            polish.stop_group_key("Politechnika", &opts)
-        );
-        assert_eq!(
-            polish.stop_group_key("Warszawa Zachodnia WKD", &opts),
-            polish.stop_group_key("Warszawa Zachodnia (Peron 9)", &opts)
+            custom.stop_group_key("Alpha Rail", &options),
+            custom.stop_group_key("Alpha (Platform 1)", &options)
         );
     }
 
     #[test]
     fn preserves_code_display_casing_and_compares_case_insensitively() {
-        let policy = NamePolicy::finnish();
-        let opts = StopNameOptions::default();
+        let policy = NamePolicy::generic();
+        let options = StopNameOptions::default();
         assert_eq!(
-            policy.clean_stop_name_and_code("Pohjoisranta 25", "H2527", "", &opts),
-            ("Pohjoisranta 25".to_string(), Some("H2527".to_string()))
+            policy.clean_stop_name_and_code("Harbor 25", "H2527", "", &options),
+            ("Harbor 25".to_string(), Some("H2527".to_string()))
         );
         assert!(!codes_conflict(Some("H2527"), Some("h2527")));
         assert!(!codes_conflict(Some("01"), Some("1")));

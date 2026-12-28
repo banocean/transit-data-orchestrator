@@ -6,6 +6,23 @@ use crate::error::{MatcherError, MatcherResult};
 use super::hooks::{DEFAULT_FEED_HOOKS, DEFAULT_REGION_HOOKS, FeedHooks, RegionHooks};
 use super::{CrossFeedRules, FeedOverrides, MatchConfig, NamePolicy, OsmOverrides};
 
+/// Standard merge-priority tiers for [`FeedProfile::priority`].
+///
+/// Lower numeric values carry higher authority when multiple feeds merge onto the same
+/// canonical stop (for example, choosing the canonical `display_name`).
+pub mod feed_priority {
+    /// Primary metropolitan or dominant regional transit authority (e.g. Warsaw WTP, Vienna Wiener Linien).
+    pub const PRIMARY_METROPOLITAN: u8 = 10;
+    /// Secondary or complementary regional/suburban operator (e.g. suburban rail, secondary city bus feed).
+    pub const SECONDARY_OPERATOR: u8 = 20;
+    /// Smaller municipal transit operator within a broader region.
+    pub const LOCAL_MUNICIPAL: u8 = 30;
+    /// Nationwide rail aggregator feed that overlaps with local municipal feeds.
+    pub const NATIONAL_RAIL: u8 = 40;
+    /// Default fallback priority when no explicit tier is configured.
+    pub const DEFAULT: u8 = 50;
+}
+
 /// Full matching configuration for a single GTFS feed/operator.
 #[derive(Clone)]
 pub struct FeedProfile {
@@ -21,7 +38,7 @@ pub struct FeedProfile {
     pub names: NamePolicy,
     /// Structured selector-based one-off overrides (tracked for staleness).
     pub overrides: FeedOverrides,
-    /// Optional slim Rust escape-hatch hooks.
+    /// Optional operator-specific Rust hooks.
     pub hooks: &'static dyn FeedHooks,
 }
 
@@ -31,7 +48,7 @@ impl FeedProfile {
         Self {
             description: format!("Standard profile for {id}"),
             id,
-            priority: 50,
+            priority: feed_priority::DEFAULT,
             config: MatchConfig::default(),
             names: NamePolicy::generic(),
             overrides: FeedOverrides::default(),
@@ -244,7 +261,9 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn all_regions(&self) -> impl Iterator<Item = &RegionSpec> {
-        self.countries.iter().flat_map(|c| c.regions.iter())
+        self.countries
+            .iter()
+            .flat_map(|country| country.regions.iter())
     }
 
     pub fn all_feeds(&self) -> impl Iterator<Item = (&RegionSpec, &FeedProfile)> {
@@ -253,17 +272,19 @@ impl Catalog {
     }
 
     pub fn find_region(&self, id: &str) -> Option<&RegionSpec> {
-        self.all_regions().find(|r| r.id == id)
+        self.all_regions().find(|region| region.id == id)
     }
 
     pub fn find_feed(&self, feed_id: &str) -> Option<(&RegionSpec, &FeedProfile)> {
         self.all_feeds().find(|(_, feed)| feed.id == feed_id)
     }
 
-    /// Collects all applicable cross-feed rules (global + every country touched by `regions`).
+    /// Collects all applicable cross-feed rules (global + every country touched by `selected_regions`).
     pub fn merged_cross_feed_rules(&self, selected_regions: &[RegionSpec]) -> CrossFeedRules {
-        let selected_countries: HashSet<&str> =
-            selected_regions.iter().map(|r| r.country.as_str()).collect();
+        let selected_countries: HashSet<&str> = selected_regions
+            .iter()
+            .map(|region| region.country.as_str())
+            .collect();
         let mut merged = self.global_cross_feed.clone();
         for country in &self.countries {
             if selected_countries.contains(country.id.as_str()) {
@@ -273,9 +294,8 @@ impl Catalog {
         merged
     }
 
-    /// Selects regions filtered by optional country, region, and/or feed IDs, and **auto-orders**
-    /// them so bus+rail regions always run before rail-only regions sharing the same OSM extracts
-    /// (enabling automatic zero-disk-I/O `RailCapture` reuse regardless of declaration order).
+    /// Selects regions filtered by optional country, region, and/or feed IDs, ordering bus+rail
+    /// regions before rail-only regions so shared PBF extracts can reuse captured rail anatomy.
     pub fn build_execution_plan(
         &self,
         countries: Option<&[String]>,
@@ -285,43 +305,47 @@ impl Catalog {
         let mut selected = Vec::new();
 
         if let Some(country_ids) = countries {
-            for cid in country_ids {
-                if !self.countries.iter().any(|c| c.id == *cid) {
-                    return Err(MatcherError::not_found("country", cid));
+            for country_id in country_ids {
+                if !self.countries.iter().any(|country| country.id == *country_id) {
+                    return Err(MatcherError::not_found("country", country_id));
                 }
             }
         }
         if let Some(region_ids) = regions {
-            for rid in region_ids {
-                if self.find_region(rid).is_none() {
-                    return Err(MatcherError::not_found("region", rid));
+            for region_id in region_ids {
+                if self.find_region(region_id).is_none() {
+                    return Err(MatcherError::not_found("region", region_id));
                 }
             }
         }
         if let Some(feed_ids) = feeds {
-            for fid in feed_ids {
-                if self.find_feed(fid).is_none() {
-                    return Err(MatcherError::not_found("feed", fid));
+            for feed_id in feed_ids {
+                if self.find_feed(feed_id).is_none() {
+                    return Err(MatcherError::not_found("feed", feed_id));
                 }
             }
         }
 
         for region in self.all_regions() {
-            if let Some(c_filter) = countries
-                && !c_filter.iter().any(|c| c == &region.country)
+            if let Some(country_filter) = countries
+                && !country_filter
+                    .iter()
+                    .any(|country_id| country_id == &region.country)
             {
                 continue;
             }
-            if let Some(r_filter) = regions
-                && !r_filter.iter().any(|r| r == &region.id)
+            if let Some(region_filter) = regions
+                && !region_filter
+                    .iter()
+                    .any(|region_id| region_id == &region.id)
             {
                 continue;
             }
             let mut cloned = region.clone();
-            if let Some(f_filter) = feeds {
+            if let Some(feed_filter) = feeds {
                 cloned
                     .feeds
-                    .retain(|feed| f_filter.iter().any(|f| f == &feed.id));
+                    .retain(|feed| feed_filter.iter().any(|feed_id| feed_id == &feed.id));
                 if cloned.feeds.is_empty() {
                     continue;
                 }
@@ -329,8 +353,6 @@ impl Catalog {
             selected.push(cloned);
         }
 
-        // Auto-order: bus+rail regions first, rail-only regions second (preserving relative order)
-        // so `RailCapture` captures rail/station anatomy during the first pass over shared PBFs!
         selected.sort_by_key(|region| !region.needs_buses());
         Ok(selected)
     }

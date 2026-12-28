@@ -13,13 +13,14 @@ use crate::error::{MatcherError, MatcherResult};
 
 pub use hooks::{
     DefaultFeedHooks, DefaultRegionHooks, FeedHooks, OsmLookupView, RegionHooks,
-    StopCandidateContext, StopCandidateKind, StopPlacementMatch, StopResolveContext,
+    StopCandidateContext, StopCandidateKind, StopPlacementMatch, StopPlacementReason,
+    StopResolveContext,
 };
 pub use names::NamePolicy;
 pub use overrides::{
     CrossFeedRules, FeedOverrides, OsmOverrides, RouteSelector, StopRef, StopSelector,
 };
-pub use spec::{Catalog, CountrySpec, FeedProfile, RegionSpec};
+pub use spec::{Catalog, CountrySpec, FeedProfile, RegionSpec, feed_priority};
 
 /// All supported transit modes in deterministic canonical order.
 pub const ALL_TRANSIT_MODES: [TransitMode; 10] = [
@@ -140,7 +141,7 @@ impl ModeRules {
     }
 }
 
-/// Routing and map-matching parameters (all formerly hardcoded magic constants exposed cleanly).
+/// Routing and map-matching parameters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RoutingConfig {
     /// Maximum candidate OSM nodes evaluated per shape sample.
@@ -347,41 +348,41 @@ impl MatchConfig {
             return Self::default();
         };
         let mut merged = first.clone();
-        for cfg in iter {
-            merged.include_buses |= cfg.include_buses;
-            merged.bbox_margin_deg = merged.bbox_margin_deg.max(cfg.bbox_margin_deg);
+        for config in iter {
+            merged.include_buses |= config.include_buses;
+            merged.bbox_margin_deg = merged.bbox_margin_deg.max(config.bbox_margin_deg);
             for mode in ALL_TRANSIT_MODES {
-                let dst = merged.modes.get_mut(mode);
-                let src = cfg.modes.get(mode);
-                for tag in &src.osm_railway_tags {
-                    if !dst.osm_railway_tags.contains(tag) {
-                        dst.osm_railway_tags.push(tag.clone());
+                let destination = merged.modes.get_mut(mode);
+                let source = config.modes.get(mode);
+                for tag in &source.osm_railway_tags {
+                    if !destination.osm_railway_tags.contains(tag) {
+                        destination.osm_railway_tags.push(tag.clone());
                     }
                 }
-                for tag in &src.osm_highway_tags {
-                    if !dst.osm_highway_tags.contains(tag) {
-                        dst.osm_highway_tags.push(tag.clone());
+                for tag in &source.osm_highway_tags {
+                    if !destination.osm_highway_tags.contains(tag) {
+                        destination.osm_highway_tags.push(tag.clone());
                     }
                 }
-                dst.allow_bus_access_highways |= src.allow_bus_access_highways;
-                dst.compatible_platform_modes |= src.compatible_platform_modes;
+                destination.allow_bus_access_highways |= source.allow_bus_access_highways;
+                destination.compatible_platform_modes |= source.compatible_platform_modes;
             }
             merged.station_anatomy.passage_radius_m = merged
                 .station_anatomy
                 .passage_radius_m
-                .max(cfg.station_anatomy.passage_radius_m);
+                .max(config.station_anatomy.passage_radius_m);
             merged.station_anatomy.station_track_radius_m = merged
                 .station_anatomy
                 .station_track_radius_m
-                .max(cfg.station_anatomy.station_track_radius_m);
+                .max(config.station_anatomy.station_track_radius_m);
             merged.station_anatomy.station_name_radius_m = merged
                 .station_anatomy
                 .station_name_radius_m
-                .max(cfg.station_anatomy.station_name_radius_m);
+                .max(config.station_anatomy.station_name_radius_m);
             merged.station_anatomy.max_osm_name_lookup_m = merged
                 .station_anatomy
                 .max_osm_name_lookup_m
-                .max(cfg.station_anatomy.max_osm_name_lookup_m);
+                .max(config.station_anatomy.max_osm_name_lookup_m);
         }
         merged
     }
@@ -397,7 +398,7 @@ impl MatchConfig {
             }
             Ok(())
         };
-        let check_non_neg = |name: &str, value: f64| -> MatcherResult<()> {
+        let check_non_negative = |name: &str, value: f64| -> MatcherResult<()> {
             if !value.is_finite() || value < 0.0 {
                 return Err(MatcherError::config(
                     target,
@@ -408,19 +409,19 @@ impl MatchConfig {
         };
 
         check_positive("sample_step_m", self.sample_step_m)?;
-        check_non_neg("bbox_margin_deg", self.bbox_margin_deg)?;
+        check_non_negative("bbox_margin_deg", self.bbox_margin_deg)?;
         check_positive("routing.path_budget_factor", self.routing.path_budget_factor)?;
         check_positive("routing.hmm_emission_sigma_m", self.routing.hmm_emission_sigma_m)?;
         check_positive("routing.hmm_transition_beta_m", self.routing.hmm_transition_beta_m)?;
-        check_non_neg(
+        check_non_negative(
             "stop_matching.name_and_code_radius_m",
             self.stop_matching.name_and_code_radius_m,
         )?;
-        check_non_neg(
+        check_non_negative(
             "stop_merging.merge_same_name_radius_m",
             self.stop_merging.merge_same_name_radius_m,
         )?;
-        check_non_neg(
+        check_non_negative(
             "stop_merging.transfer_link_radius_m",
             self.stop_merging.transfer_link_radius_m,
         )?;
@@ -442,7 +443,6 @@ impl MatchConfig {
             ));
         }
 
-        // Verify railway tags are disjoint across modes (prevents silent mode shadowing!).
         let mut railway_owners: std::collections::HashMap<&str, TransitMode> =
             std::collections::HashMap::new();
         for (mode, rule) in self.modes.iter() {
@@ -465,12 +465,12 @@ impl MatchConfig {
                 rule.max_stop_osm_feature_m,
             )?;
             for tag in &rule.osm_railway_tags {
-                if let Some(prev_mode) = railway_owners.insert(tag.as_str(), mode) {
+                if let Some(previous_mode) = railway_owners.insert(tag.as_str(), mode) {
                     return Err(MatcherError::config(
                         target,
                         format!(
                             "duplicate OSM railway tag '{tag}' claimed by both '{}' and '{}' (causes mode shadowing)",
-                            prev_mode.as_str(),
+                            previous_mode.as_str(),
                             mode.as_str()
                         ),
                     ));
@@ -485,10 +485,10 @@ impl MatchConfig {
     /// against `MatchConfig::default()` for CLI `config diff`.
     pub fn diff_from_default(&self) -> Vec<(String, serde_json::Value, serde_json::Value)> {
         let base = serde_json::to_value(Self::default()).expect("MatchConfig serializes");
-        let curr = serde_json::to_value(self).expect("MatchConfig serializes");
+        let current = serde_json::to_value(self).expect("MatchConfig serializes");
         let mut diffs = Vec::new();
-        collect_json_diffs("", &base, &curr, &mut diffs);
-        diffs.sort_by(|a, b| a.0.cmp(&b.0));
+        collect_json_diffs("", &base, &current, &mut diffs);
+        diffs.sort_by(|left, right| left.0.cmp(&right.0));
         diffs
     }
 }
@@ -496,27 +496,27 @@ impl MatchConfig {
 fn collect_json_diffs(
     prefix: &str,
     base: &serde_json::Value,
-    curr: &serde_json::Value,
-    out: &mut Vec<(String, serde_json::Value, serde_json::Value)>,
+    current: &serde_json::Value,
+    diffs: &mut Vec<(String, serde_json::Value, serde_json::Value)>,
 ) {
-    if base == curr {
+    if base == current {
         return;
     }
-    match (base, curr) {
-        (serde_json::Value::Object(b_map), serde_json::Value::Object(c_map)) => {
-            for (key, c_val) in c_map {
+    match (base, current) {
+        (serde_json::Value::Object(base_map), serde_json::Value::Object(current_map)) => {
+            for (key, current_value) in current_map {
                 let path = if prefix.is_empty() {
                     key.clone()
                 } else {
                     format!("{prefix}.{key}")
                 };
-                match b_map.get(key) {
-                    Some(b_val) => collect_json_diffs(&path, b_val, c_val, out),
-                    None => out.push((path, serde_json::Value::Null, c_val.clone())),
+                match base_map.get(key) {
+                    Some(base_value) => collect_json_diffs(&path, base_value, current_value, diffs),
+                    None => diffs.push((path, serde_json::Value::Null, current_value.clone())),
                 }
             }
         }
-        _ => out.push((prefix.to_string(), base.clone(), curr.clone())),
+        _ => diffs.push((prefix.to_string(), base.clone(), current.clone())),
     }
 }
 
@@ -526,21 +526,29 @@ mod tests {
 
     #[test]
     fn default_config_validates_and_has_disjoint_railway_tags() {
-        let cfg = MatchConfig::default();
-        cfg.validate("default").expect("default config must validate");
-        assert_eq!(cfg.osm_railway_mode("rail"), Some(TransitMode::Rail));
-        assert_eq!(cfg.osm_railway_mode("monorail"), Some(TransitMode::Monorail));
-        assert_eq!(cfg.osm_railway_mode("funicular"), Some(TransitMode::Funicular));
-        assert_eq!(cfg.osm_railway_mode("tram"), Some(TransitMode::Tram));
-        assert_eq!(cfg.osm_railway_mode("subway"), Some(TransitMode::Subway));
+        let config = MatchConfig::default();
+        config
+            .validate("default")
+            .expect("default config must validate");
+        assert_eq!(config.osm_railway_mode("rail"), Some(TransitMode::Rail));
+        assert_eq!(
+            config.osm_railway_mode("monorail"),
+            Some(TransitMode::Monorail)
+        );
+        assert_eq!(
+            config.osm_railway_mode("funicular"),
+            Some(TransitMode::Funicular)
+        );
+        assert_eq!(config.osm_railway_mode("tram"), Some(TransitMode::Tram));
+        assert_eq!(config.osm_railway_mode("subway"), Some(TransitMode::Subway));
     }
 
     #[test]
     fn validate_catches_duplicate_railway_tags_and_invalid_bounds() {
-        let mut cfg = MatchConfig::default();
-        cfg.modes.rail.osm_railway_tags.push("monorail".into());
-        let err = cfg.validate("dup_test").unwrap_err();
-        assert!(err.to_string().contains("duplicate OSM railway tag"));
+        let mut config = MatchConfig::default();
+        config.modes.rail.osm_railway_tags.push("monorail".into());
+        let error = config.validate("dup_test").unwrap_err();
+        assert!(error.to_string().contains("duplicate OSM railway tag"));
 
         let bad_step = MatchConfig {
             sample_step_m: 0.0,
@@ -559,19 +567,19 @@ mod tests {
 
     #[test]
     fn gtfs_route_mode_maps_standard_and_extended_modes() {
-        let cfg = MatchConfig::default();
-        assert_eq!(cfg.gtfs_route_mode(0), Some(TransitMode::Tram));
-        assert_eq!(cfg.gtfs_route_mode(1), Some(TransitMode::Subway));
-        assert_eq!(cfg.gtfs_route_mode(2), Some(TransitMode::Rail));
-        assert_eq!(cfg.gtfs_route_mode(109), Some(TransitMode::Rail));
-        assert_eq!(cfg.gtfs_route_mode(3), Some(TransitMode::Bus));
-        assert_eq!(cfg.gtfs_route_mode(4), Some(TransitMode::Ferry));
-        assert_eq!(cfg.gtfs_route_mode(5), Some(TransitMode::CableTram));
-        assert_eq!(cfg.gtfs_route_mode(6), Some(TransitMode::AerialLift));
-        assert_eq!(cfg.gtfs_route_mode(7), Some(TransitMode::Funicular));
-        assert_eq!(cfg.gtfs_route_mode(11), Some(TransitMode::Trolleybus));
-        assert_eq!(cfg.gtfs_route_mode(12), Some(TransitMode::Monorail));
-        assert_eq!(cfg.gtfs_route_mode(405), Some(TransitMode::Monorail));
+        let config = MatchConfig::default();
+        assert_eq!(config.gtfs_route_mode(0), Some(TransitMode::Tram));
+        assert_eq!(config.gtfs_route_mode(1), Some(TransitMode::Subway));
+        assert_eq!(config.gtfs_route_mode(2), Some(TransitMode::Rail));
+        assert_eq!(config.gtfs_route_mode(109), Some(TransitMode::Rail));
+        assert_eq!(config.gtfs_route_mode(3), Some(TransitMode::Bus));
+        assert_eq!(config.gtfs_route_mode(4), Some(TransitMode::Ferry));
+        assert_eq!(config.gtfs_route_mode(5), Some(TransitMode::CableTram));
+        assert_eq!(config.gtfs_route_mode(6), Some(TransitMode::AerialLift));
+        assert_eq!(config.gtfs_route_mode(7), Some(TransitMode::Funicular));
+        assert_eq!(config.gtfs_route_mode(11), Some(TransitMode::Trolleybus));
+        assert_eq!(config.gtfs_route_mode(12), Some(TransitMode::Monorail));
+        assert_eq!(config.gtfs_route_mode(405), Some(TransitMode::Monorail));
 
         let no_bus = MatchConfig {
             include_buses: false,
@@ -584,10 +592,10 @@ mod tests {
 
     #[test]
     fn diff_from_default_reports_only_changed_fields() {
-        let mut cfg = MatchConfig::default();
-        assert!(cfg.diff_from_default().is_empty());
-        cfg.modes.rail.max_stop_osm_feature_m = 250.0;
-        let diffs = cfg.diff_from_default();
+        let mut config = MatchConfig::default();
+        assert!(config.diff_from_default().is_empty());
+        config.modes.rail.max_stop_osm_feature_m = 250.0;
+        let diffs = config.diff_from_default();
         assert_eq!(diffs.len(), 1);
         assert_eq!(diffs[0].0, "modes.rail.max_stop_osm_feature_m");
     }
