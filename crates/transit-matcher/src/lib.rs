@@ -3,6 +3,7 @@ pub mod error;
 pub mod fast_hash;
 pub mod geo;
 pub mod gtfs;
+pub mod matcher;
 pub mod osm;
 pub mod profiles;
 
