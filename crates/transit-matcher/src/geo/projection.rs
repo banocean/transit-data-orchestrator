@@ -1,14 +1,14 @@
-use super::{METERS_PER_DEG_LAT, METERS_PER_DEG_LNG_EQUATOR};
+use super::{METERS_PER_DEGREE_LAT, METERS_PER_DEGREE_LNG_EQUATOR};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BBox {
+pub struct BoundingBox {
     pub min_lng: f64,
     pub min_lat: f64,
     pub max_lng: f64,
     pub max_lat: f64,
 }
 
-impl BBox {
+impl BoundingBox {
     pub fn empty() -> Self {
         Self {
             min_lng: f64::INFINITY,
@@ -34,7 +34,7 @@ impl BBox {
         self.max_lat = self.max_lat.max(point[1]);
     }
 
-    pub fn include_bbox(&mut self, other: BBox) {
+    pub fn include_bounding_box(&mut self, other: BoundingBox) {
         if other.is_valid() {
             self.include([other.min_lng, other.min_lat]);
             self.include([other.max_lng, other.max_lat]);
@@ -45,6 +45,7 @@ impl BBox {
         if !self.is_valid() {
             return self;
         }
+
         Self {
             min_lng: self.min_lng - degrees,
             min_lat: self.min_lat - degrees,
@@ -55,16 +56,14 @@ impl BBox {
 
     #[inline]
     pub fn contains(&self, lng: f64, lat: f64) -> bool {
-        lng >= self.min_lng
-            && lng <= self.max_lng
-            && lat >= self.min_lat
-            && lat <= self.max_lat
+        lng >= self.min_lng && lng <= self.max_lng && lat >= self.min_lat && lat <= self.max_lat
     }
 
     pub fn center(&self) -> [f64; 2] {
         if !self.is_valid() {
             return [0.0, 0.0];
         }
+
         [
             (self.min_lng + self.max_lng) * 0.5,
             (self.min_lat + self.max_lat) * 0.5,
@@ -87,17 +86,18 @@ pub struct LocalProjection {
 
 impl LocalProjection {
     pub fn from_center(center: [f64; 2]) -> Self {
-        let lat_rad = center[1].to_radians();
+        let lat_radians = center[1].to_radians();
+
         Self {
             origin_lng: center[0],
             origin_lat: center[1],
-            scale_x: METERS_PER_DEG_LNG_EQUATOR * lat_rad.cos().max(0.05),
-            scale_y: METERS_PER_DEG_LAT,
+            scale_x: METERS_PER_DEGREE_LNG_EQUATOR * lat_radians.cos().max(0.05),
+            scale_y: METERS_PER_DEGREE_LAT,
         }
     }
 
-    pub fn from_bbox(bbox: BBox) -> Self {
-        Self::from_center(bbox.center())
+    pub fn from_bounding_box(bounding_box: BoundingBox) -> Self {
+        Self::from_center(bounding_box.center())
     }
 
     #[inline]
@@ -109,28 +109,31 @@ impl LocalProjection {
     }
 
     #[inline]
-    pub fn unproject(&self, xy_m: [f64; 2]) -> [f64; 2] {
+    pub fn unproject(&self, point_meters: [f64; 2]) -> [f64; 2] {
         [
-            self.origin_lng + xy_m[0] / self.scale_x,
-            self.origin_lat + xy_m[1] / self.scale_y,
+            self.origin_lng + point_meters[0] / self.scale_x,
+            self.origin_lat + point_meters[1] / self.scale_y,
         ]
     }
 
     #[inline]
-    pub fn dist_m(&self, a_xy: [f64; 2], b_xy: [f64; 2]) -> f64 {
-        let dx = a_xy[0] - b_xy[0];
-        let dy = a_xy[1] - b_xy[1];
-        (dx * dx + dy * dy).sqrt()
+    pub fn distance_meters(&self, from: [f64; 2], to: [f64; 2]) -> f64 {
+        let delta_x = from[0] - to[0];
+        let delta_y = from[1] - to[1];
+
+        (delta_x * delta_x + delta_y * delta_y).sqrt()
     }
 
     /// Multiplicative safety factor (`>= 1.0`) for east-west projected search radii at `lat`.
     ///
-    /// On wide-latitude extracts (e.g. Norway `58°–71°N`), `scale_x` at the bbox midpoint can
-    /// exceed the true east-west scale at the northern edge by ~25%. Scaling projected R-Tree
-    /// search windows by this factor guarantees zero false misses while exact `dist_m` filters hits.
+    /// On wide-latitude extracts (e.g. Norway `58°–71°N`), `scale_x` at the bounding-box midpoint
+    /// can exceed the true east-west scale at the northern edge by ~25%. Scaling projected R-Tree
+    /// search windows by this factor guarantees zero false misses while exact `distance_meters`
+    /// filters hits.
     #[inline]
     pub fn search_radius_factor(&self, lat: f64) -> f64 {
-        let local_scale_x = METERS_PER_DEG_LNG_EQUATOR * lat.to_radians().cos().max(0.05);
+        let local_scale_x = METERS_PER_DEGREE_LNG_EQUATOR * lat.to_radians().cos().max(0.05);
+
         (self.scale_x / local_scale_x).max(1.0) * 1.02
     }
 }
@@ -148,19 +151,25 @@ pub fn is_valid_wgs84(lng: f64, lat: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geo::dist_m;
+    use crate::geo::distance_meters;
 
     #[test]
     fn local_projection_is_metric_at_high_latitude() {
         let helsinki = [24.941, 60.171];
-        let proj = LocalProjection::from_center(helsinki);
+        let projection = LocalProjection::from_center(helsinki);
+
         let east = [24.941 + 0.002, 60.171];
         let north = [24.941, 60.171 + 0.001];
-        let d_east_proj = proj.dist_m(proj.project(helsinki), proj.project(east));
-        let d_north_proj = proj.dist_m(proj.project(helsinki), proj.project(north));
-        assert!((d_east_proj - dist_m(helsinki, east)).abs() < 0.5);
-        assert!((d_north_proj - dist_m(helsinki, north)).abs() < 0.5);
-        let roundtrip = proj.unproject(proj.project(east));
+
+        let projected_east_distance =
+            projection.distance_meters(projection.project(helsinki), projection.project(east));
+        let projected_north_distance =
+            projection.distance_meters(projection.project(helsinki), projection.project(north));
+
+        assert!((projected_east_distance - distance_meters(helsinki, east)).abs() < 0.5);
+        assert!((projected_north_distance - distance_meters(helsinki, north)).abs() < 0.5);
+
+        let roundtrip = projection.unproject(projection.project(east));
         assert!((roundtrip[0] - east[0]).abs() < 1e-10);
         assert!((roundtrip[1] - east[1]).abs() < 1e-10);
     }

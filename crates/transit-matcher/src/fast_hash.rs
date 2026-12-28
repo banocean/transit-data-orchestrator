@@ -30,16 +30,19 @@ impl Hasher for FxHasher {
             self.mix(word);
             bytes = &bytes[8..];
         }
+
         if bytes.len() >= 4 {
             let word = u32::from_ne_bytes(bytes[..4].try_into().unwrap()) as u64;
             self.mix(word);
             bytes = &bytes[4..];
         }
+
         if bytes.len() >= 2 {
             let word = u16::from_ne_bytes(bytes[..2].try_into().unwrap()) as u64;
             self.mix(word);
             bytes = &bytes[2..];
         }
+
         if let Some(&byte) = bytes.first() {
             self.mix(byte as u64);
         }
