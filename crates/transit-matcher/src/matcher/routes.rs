@@ -7,7 +7,7 @@ use transit_registry::{FeedId, SegmentId, TransitMode, TransitRegistryBuilder};
 
 use crate::config::{FeedProfile, MatchConfig};
 use crate::fast_hash::FastHashMap;
-use crate::geo::{smooth_path_bezier_pts, subsample_shape};
+use crate::geo::{smooth_path_bezier_points, subsample_shape};
 use crate::gtfs::GtfsData;
 use crate::osm::OsmData;
 
@@ -320,7 +320,7 @@ pub fn match_region_routes(
                                         .iter()
                                         .map(|&u| graph.coords_wgs84[u as usize])
                                         .collect();
-                                    let bezier = smooth_path_bezier_pts(
+                                    let bezier = smooth_path_bezier_points(
                                         &raw_coords,
                                         rule.bezier_max_offset_m,
                                         rule.bezier_max_leg_m,
@@ -365,7 +365,7 @@ pub fn match_region_routes(
                 && pat.points.len() >= 2
             {
                 let subsampled = subsample_shape(&pat.points, profile.config.sample_step_m);
-                let bezier = smooth_path_bezier_pts(
+                let bezier = smooth_path_bezier_points(
                     &subsampled,
                     rule.bezier_max_offset_m,
                     rule.bezier_max_leg_m,

@@ -5,7 +5,7 @@ mod reader;
 pub use raw_types::{CompactCoord, RailCapture};
 pub(crate) use raw_types::{ExtractedOsm, MultipolygonKind};
 #[cfg(test)]
-pub(crate) use raw_types::{RawPlatformWay, RawTrackWay};
+pub(crate) use raw_types::{RawPlatformWay, RawStationNode, RawTrackWay};
 pub use reader::resolve_multipolygon_shapes;
 pub(crate) use reader::read_single_pbf;
 
