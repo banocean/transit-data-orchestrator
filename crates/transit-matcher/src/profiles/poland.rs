@@ -177,7 +177,8 @@ fn warsaw_wkd() -> FeedProfile {
         feed_priority::SECONDARY_OPERATOR,
         "Warsaw WKD suburban railway",
     );
-    feed.config.include_buses = false;
+    feed.config
+        .exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
     feed.config.pin_modes_to_station_node(&[TransitMode::Rail]);
     feed.config.modes.rail.max_stop_osm_feature_m = 200.0;
     feed.hooks = &WARSAW_RAIL_HOOKS;
@@ -205,7 +206,8 @@ fn krakow_ztp_tram() -> FeedProfile {
         feed_priority::PRIMARY_METROPOLITAN,
         "Krakow ZTP tram network",
     );
-    feed.config.include_buses = false;
+    feed.config
+        .exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
     feed
 }
 
@@ -215,7 +217,8 @@ fn poland_trains() -> FeedProfile {
         feed_priority::NATIONAL_RAIL,
         "Nationwide Polish railway timetable (PKP / regional operators)",
     );
-    feed.config.include_buses = false;
+    feed.config
+        .exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
     feed.config.pin_modes_to_station_node(&[TransitMode::Rail]);
     feed.config.modes.rail.max_stop_osm_feature_m = 250.0;
     feed.hooks = &WARSAW_RAIL_HOOKS;
