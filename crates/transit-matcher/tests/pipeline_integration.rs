@@ -188,11 +188,11 @@ fn synthetic_multi_feed_ferry_aerial_overrides_suppression_order_independence_an
                 StopRef::new("local_city", StopSelector::id("F1")),
                 StopRef::new("regional_agg", StopSelector::id("REG_F1")),
             )
-            .link_transfer(
+            .link_related_stops(
                 StopRef::new("local_city", StopSelector::id("F1")),
                 StopRef::new("unloaded_feed", StopSelector::id("X")),
             )
-            .link_transfer(
+            .link_related_stops(
                 StopRef::new("local_city", StopSelector::id("DOES_NOT_EXIST")),
                 StopRef::new("regional_agg", StopSelector::id("REG_F3")),
             );
