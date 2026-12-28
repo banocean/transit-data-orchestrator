@@ -1,8 +1,8 @@
-use crate::config::{CountrySpec, FeedProfile, NamePolicy, RegionSpec};
+use crate::config::{CountrySpec, FeedProfile, NamePolicy, RegionSpec, feed_priority};
 
 pub fn country() -> CountrySpec {
     let vilnius = FeedProfile::new("vilnius_judu")
-        .with_priority(10)
+        .with_priority(feed_priority::PRIMARY_METROPOLITAN)
         .with_description("Vilnius JUDU: bus and trolleybus")
         .with_names(NamePolicy::generic());
 

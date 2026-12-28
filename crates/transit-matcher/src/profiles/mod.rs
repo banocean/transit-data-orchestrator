@@ -6,6 +6,7 @@ pub mod germany;
 pub mod hungary;
 pub mod italy;
 pub mod lithuania;
+pub mod names;
 pub mod netherlands;
 pub mod norway;
 pub mod poland;
