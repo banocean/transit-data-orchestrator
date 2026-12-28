@@ -4,147 +4,22 @@ use std::io::BufReader;
 use std::path::Path;
 
 use csv::ByteRecord;
-use transit_registry::TransitMode;
 use zip::ZipArchive;
 
-use crate::config::hooks::{MutableGtfsStop, RawRouteInfo};
+use crate::config::hooks::RawRouteInfo;
 use crate::config::{CrossFeedRules, FeedProfile};
 use crate::error::{MatcherError, MatcherResult};
-use crate::fast_hash::{FastHashMap, FastHashSet};
-use crate::geo::{BoundingBox, is_valid_wgs84};
+use crate::fast_hash::FastHashMap;
+use crate::geo::is_valid_wgs84;
 
-use super::csv_reader::{
+use super::super::csv_reader::{
     field_bytes, field_str, find_zip_entry_name, header_index_map, open_csv_reader,
     parse_f64_bytes, parse_u32_bytes,
 };
-use super::types::{
-    GtfsData, GtfsLoadStats, GtfsRoutePattern, GtfsStopEntry, RouteDecision,
-    compute_outlier_filtered_bbox, evaluate_route,
-};
+use super::super::types::{GtfsLoadStats, RouteDecision, evaluate_route};
+use super::{ActiveRoute, ByteIndexMap, ParsedTrips, PatternAccumulator, RawStop, ShapePointsList};
 
-type ByteIndexMap = FastHashMap<Box<[u8]>, u32>;
-type ShapePointsList = Vec<Vec<(u32, [f64; 2])>>;
-
-#[derive(Debug, Clone)]
-struct RawStop {
-    stop_id: String,
-    stop_name: String,
-    stop_code: String,
-    platform_code: String,
-    parent_station: String,
-    point: [f64; 2],
-}
-
-#[derive(Debug, Clone)]
-struct ActiveRoute {
-    route_id: String,
-    agency_id: String,
-    short_name: String,
-    long_name: String,
-    mode: TransitMode,
-}
-
-#[derive(Debug, Clone)]
-struct PatternAccumulator {
-    route_index: u32,
-    shape_id: String,
-    headsign: String,
-    best_trip_id: String,
-    best_trip_stops: Vec<(u32, u32)>,
-    union_stops: FastHashMap<u32, u32>,
-    had_interleaved: bool,
-}
-
-struct ParsedTrips {
-    pattern_accumulators: Vec<PatternAccumulator>,
-    trip_id_to_index: FastHashMap<Box<[u8]>, u32>,
-    trip_to_pattern: Vec<u32>,
-    trip_ids: Vec<String>,
-    needed_shapes: FastHashMap<Box<[u8]>, u32>,
-}
-
-struct MaterializedStops {
-    stops: Vec<GtfsStopEntry>,
-    ignored_stop_keys: FastHashSet<(u32, TransitMode)>,
-    resolved_stop_points: FastHashMap<(u32, TransitMode), [f64; 2]>,
-}
-
-/// Loads a GTFS `.zip` archive applying `profile` and `cross_feed` rules.
-pub fn load_gtfs(
-    zip_path: &Path,
-    profile: &FeedProfile,
-    cross_feed: &CrossFeedRules,
-    active_feeds: &HashSet<String>,
-) -> MatcherResult<GtfsData> {
-    let file = File::open(zip_path).map_err(|error| MatcherError::io(zip_path, error))?;
-    let mut archive = ZipArchive::new(BufReader::new(file))
-        .map_err(|error| MatcherError::gtfs(&profile.id, zip_path, "<zip>", error.to_string()))?;
-
-    let mut stats = GtfsLoadStats::default();
-    let (raw_stops, stop_id_to_index) = read_raw_stops(&mut archive, profile, zip_path, &mut stats)?;
-    let (active_routes, route_id_to_index) = read_active_routes(
-        &mut archive,
-        profile,
-        zip_path,
-        cross_feed,
-        active_feeds,
-        &mut stats,
-    )?;
-    let mut parsed_trips = read_trips_and_patterns(
-        &mut archive,
-        profile,
-        zip_path,
-        &route_id_to_index,
-    )?;
-
-    read_stop_times(
-        &mut archive,
-        profile,
-        zip_path,
-        &stop_id_to_index,
-        &mut parsed_trips,
-        &mut stats,
-    )?;
-
-    let shapes = read_shapes(
-        &mut archive,
-        profile,
-        zip_path,
-        &parsed_trips.needed_shapes,
-        &mut stats,
-    )?;
-
-    let materialized_stops = materialize_stops(
-        &parsed_trips.pattern_accumulators,
-        &active_routes,
-        &raw_stops,
-        profile,
-        &mut stats,
-    );
-
-    let patterns = materialize_patterns(
-        parsed_trips.pattern_accumulators,
-        &active_routes,
-        &raw_stops,
-        &parsed_trips.needed_shapes,
-        &shapes,
-        &materialized_stops,
-        profile,
-    );
-    stats.patterns_loaded = patterns.len();
-
-    let bbox = compute_feed_bounding_box(&materialized_stops.stops, &patterns, profile, &mut stats);
-
-    Ok(GtfsData {
-        feed_id: profile.id.clone(),
-        patterns,
-        stops: materialized_stops.stops,
-        bbox,
-        stats,
-    })
-}
-
-fn read_raw_stops(
+pub(super) fn read_raw_stops(
     archive: &mut ZipArchive<BufReader<File>>,
     profile: &FeedProfile,
     zip_path: &Path,
@@ -167,7 +42,7 @@ fn read_raw_stops(
     let parent_station_column = columns.get("parent_station").copied();
 
     let mut raw_stops = Vec::new();
-    let mut stop_id_to_index: FastHashMap<Box<[u8]>, u32> = FastHashMap::default();
+    let mut stop_id_to_index: ByteIndexMap = FastHashMap::default();
     let mut record = ByteRecord::new();
 
     while reader
@@ -205,7 +80,7 @@ fn read_raw_stops(
     Ok((raw_stops, stop_id_to_index))
 }
 
-fn read_active_routes(
+pub(super) fn read_active_routes(
     archive: &mut ZipArchive<BufReader<File>>,
     profile: &FeedProfile,
     zip_path: &Path,
@@ -230,7 +105,7 @@ fn read_active_routes(
     let route_type_column = columns.get("route_type").copied();
 
     let mut active_routes = Vec::new();
-    let mut route_id_to_index: FastHashMap<Box<[u8]>, u32> = FastHashMap::default();
+    let mut route_id_to_index: ByteIndexMap = FastHashMap::default();
     let mut record = ByteRecord::new();
 
     while reader.read_byte_record(&mut record).map_err(|error| {
@@ -278,11 +153,11 @@ fn read_active_routes(
     Ok((active_routes, route_id_to_index))
 }
 
-fn read_trips_and_patterns(
+pub(super) fn read_trips_and_patterns(
     archive: &mut ZipArchive<BufReader<File>>,
     profile: &FeedProfile,
     zip_path: &Path,
-    route_id_to_index: &FastHashMap<Box<[u8]>, u32>,
+    route_id_to_index: &ByteIndexMap,
 ) -> MatcherResult<ParsedTrips> {
     let trips_entry = find_zip_entry_name(archive, "trips.txt")
         .ok_or_else(|| MatcherError::gtfs(&profile.id, zip_path, "trips.txt", "missing file"))?;
@@ -300,10 +175,10 @@ fn read_trips_and_patterns(
 
     let mut pattern_accumulators: Vec<PatternAccumulator> = Vec::new();
     let mut pattern_key_to_index: FastHashMap<(u32, String), u32> = FastHashMap::default();
-    let mut trip_id_to_index: FastHashMap<Box<[u8]>, u32> = FastHashMap::default();
+    let mut trip_id_to_index: ByteIndexMap = FastHashMap::default();
     let mut trip_to_pattern: Vec<u32> = Vec::new();
     let mut trip_ids: Vec<String> = Vec::new();
-    let mut needed_shapes: FastHashMap<Box<[u8]>, u32> = FastHashMap::default();
+    let mut needed_shapes: ByteIndexMap = FastHashMap::default();
 
     let mut record = ByteRecord::new();
     while reader
@@ -387,7 +262,6 @@ fn flush_trip_stop_run(
     let pattern_index = trip_to_pattern[trip_index as usize] as usize;
     let pattern = &mut patterns[pattern_index];
     if seen_flushed[trip_index as usize] {
-        // Non-contiguous rows for the same trip_id: fall back to sequence-sorted `union_stops`.
         pattern.had_interleaved = true;
         stop_buffer.clear();
         return;
@@ -408,11 +282,11 @@ fn flush_trip_stop_run(
     }
 }
 
-fn read_stop_times(
+pub(super) fn read_stop_times(
     archive: &mut ZipArchive<BufReader<File>>,
     profile: &FeedProfile,
     zip_path: &Path,
-    stop_id_to_index: &FastHashMap<Box<[u8]>, u32>,
+    stop_id_to_index: &ByteIndexMap,
     parsed_trips: &mut ParsedTrips,
     stats: &mut GtfsLoadStats,
 ) -> MatcherResult<()> {
@@ -487,14 +361,14 @@ fn read_stop_times(
     Ok(())
 }
 
-fn read_shapes(
+pub(super) fn read_shapes(
     archive: &mut ZipArchive<BufReader<File>>,
     profile: &FeedProfile,
     zip_path: &Path,
     needed_shapes: &ByteIndexMap,
     stats: &mut GtfsLoadStats,
 ) -> MatcherResult<ShapePointsList> {
-    let mut shapes: Vec<Vec<(u32, [f64; 2])>> = vec![Vec::new(); needed_shapes.len()];
+    let mut shapes: ShapePointsList = vec![Vec::new(); needed_shapes.len()];
     if needed_shapes.is_empty() {
         return Ok(shapes);
     }
@@ -542,294 +416,4 @@ fn read_shapes(
     }
 
     Ok(shapes)
-}
-
-fn materialize_stops(
-    pattern_accumulators: &[PatternAccumulator],
-    active_routes: &[ActiveRoute],
-    raw_stops: &[RawStop],
-    profile: &FeedProfile,
-    stats: &mut GtfsLoadStats,
-) -> MaterializedStops {
-    let mut stop_modes_seen: FastHashSet<(u32, TransitMode)> = FastHashSet::default();
-    let mut stops = Vec::new();
-    let mut ignored_stop_keys: FastHashSet<(u32, TransitMode)> = FastHashSet::default();
-    let mut resolved_stop_points: FastHashMap<(u32, TransitMode), [f64; 2]> = FastHashMap::default();
-
-    for pattern in pattern_accumulators {
-        let mode = active_routes[pattern.route_index as usize].mode;
-        for &stop_index in pattern.union_stops.keys() {
-            if !stop_modes_seen.insert((stop_index, mode)) {
-                continue;
-            }
-            let raw = &raw_stops[stop_index as usize];
-            let mut stop_name = raw.stop_name.clone();
-            let mut stop_code = raw.stop_code.clone();
-            let mut platform_code = raw.platform_code.clone();
-            let mut parent_station = raw.parent_station.clone();
-            let mut stop_lng = raw.point[0];
-            let mut stop_lat = raw.point[1];
-
-            let initial_code = if !stop_code.is_empty() {
-                Some(stop_code.as_str())
-            } else if !platform_code.is_empty() {
-                Some(platform_code.as_str())
-            } else {
-                None
-            };
-
-            if profile.overrides.is_stop_ignored(
-                &raw.stop_id,
-                &raw.stop_name,
-                initial_code,
-                mode,
-                raw.point,
-            ) {
-                ignored_stop_keys.insert((stop_index, mode));
-                continue;
-            }
-
-            if let Some(new_point) = profile.overrides.stop_coords_override(
-                &raw.stop_id,
-                &raw.stop_name,
-                initial_code,
-                mode,
-                raw.point,
-            ) {
-                stop_lng = new_point[0];
-                stop_lat = new_point[1];
-            }
-            if let Some(new_name) = profile.overrides.stop_name_override(
-                &raw.stop_id,
-                &raw.stop_name,
-                initial_code,
-                mode,
-                raw.point,
-            ) {
-                stop_name = new_name.to_string();
-            }
-            if let Some(new_code) = profile.overrides.stop_code_override(
-                &raw.stop_id,
-                &raw.stop_name,
-                initial_code,
-                mode,
-                raw.point,
-            ) {
-                stop_code = new_code.to_string();
-            }
-
-            let mut mutable = MutableGtfsStop {
-                stop_id: &raw.stop_id,
-                stop_name: &mut stop_name,
-                stop_code: &mut stop_code,
-                platform_code: &mut platform_code,
-                parent_station: &mut parent_station,
-                stop_lat: &mut stop_lat,
-                stop_lng: &mut stop_lng,
-            };
-            if !profile.hooks.adjust_gtfs_stop(&mut mutable, mode) {
-                ignored_stop_keys.insert((stop_index, mode));
-                continue;
-            }
-            if !is_valid_wgs84(stop_lng, stop_lat) {
-                stats.malformed_stop_rows += 1;
-                ignored_stop_keys.insert((stop_index, mode));
-                continue;
-            }
-
-            resolved_stop_points.insert((stop_index, mode), [stop_lng, stop_lat]);
-            let (clean_name, clean_code) = profile.names.clean_stop_name_and_code(
-                &stop_name,
-                &stop_code,
-                &platform_code,
-                &profile.config.stop_names,
-            );
-            stops.push(GtfsStopEntry {
-                stop_id: raw.stop_id.clone(),
-                raw_name: stop_name,
-                clean_name,
-                clean_code,
-                parent_station: (!parent_station.is_empty()).then_some(parent_station),
-                point: [stop_lng, stop_lat],
-                mode,
-            });
-        }
-    }
-
-    stops.sort_unstable_by(|left, right| {
-        left.stop_id
-            .cmp(&right.stop_id)
-            .then_with(|| left.mode.cmp(&right.mode))
-    });
-    stats.stops_loaded = stops.len();
-
-    MaterializedStops {
-        stops,
-        ignored_stop_keys,
-        resolved_stop_points,
-    }
-}
-
-fn build_ordered_stop_indices(
-    pattern: &mut PatternAccumulator,
-    mode: TransitMode,
-    raw_stops: &[RawStop],
-    ignored_stop_keys: &FastHashSet<(u32, TransitMode)>,
-) -> Vec<u32> {
-    let mut ordered_indices: Vec<u32> = Vec::with_capacity(pattern.union_stops.len());
-    let mut included: FastHashSet<u32> = FastHashSet::default();
-
-    if !pattern.had_interleaved {
-        pattern
-            .best_trip_stops
-            .sort_unstable_by_key(|(sequence, _)| *sequence);
-        for &(_, stop_index) in &pattern.best_trip_stops {
-            if !ignored_stop_keys.contains(&(stop_index, mode)) && included.insert(stop_index) {
-                ordered_indices.push(stop_index);
-            }
-        }
-    }
-
-    let mut extra_stops: Vec<(u32, u32)> = pattern
-        .union_stops
-        .iter()
-        .filter(|&(&stop_index, _)| {
-            !included.contains(&stop_index) && !ignored_stop_keys.contains(&(stop_index, mode))
-        })
-        .map(|(&stop_index, &min_sequence)| (min_sequence, stop_index))
-        .collect();
-    extra_stops.sort_unstable_by(|left, right| {
-        left.0.cmp(&right.0).then_with(|| {
-            raw_stops[left.1 as usize]
-                .stop_id
-                .cmp(&raw_stops[right.1 as usize].stop_id)
-        })
-    });
-    for (_, stop_index) in extra_stops {
-        ordered_indices.push(stop_index);
-    }
-
-    ordered_indices
-}
-
-fn materialize_patterns(
-    pattern_accumulators: Vec<PatternAccumulator>,
-    active_routes: &[ActiveRoute],
-    raw_stops: &[RawStop],
-    needed_shapes: &FastHashMap<Box<[u8]>, u32>,
-    shapes: &[Vec<(u32, [f64; 2])>],
-    materialized_stops: &MaterializedStops,
-    profile: &FeedProfile,
-) -> Vec<GtfsRoutePattern> {
-    let mut patterns = Vec::with_capacity(pattern_accumulators.len());
-
-    for mut pattern in pattern_accumulators {
-        if pattern.union_stops.is_empty() {
-            continue;
-        }
-        let route = &active_routes[pattern.route_index as usize];
-        let ordered_indices = build_ordered_stop_indices(
-            &mut pattern,
-            route.mode,
-            raw_stops,
-            &materialized_stops.ignored_stop_keys,
-        );
-        if ordered_indices.is_empty() {
-            continue;
-        }
-
-        let ignore_shape = profile.overrides.is_shape_ignored(
-            &route.route_id,
-            &route.short_name,
-            &route.agency_id,
-            &pattern.shape_id,
-            Some(route.mode),
-        );
-        let force_raw_gtfs_shape = profile.overrides.uses_raw_gtfs_shape(
-            &route.route_id,
-            &route.short_name,
-            &route.agency_id,
-            &pattern.shape_id,
-            Some(route.mode),
-        );
-
-        let mut points: Vec<[f64; 2]> = if !ignore_shape
-            && !pattern.shape_id.is_empty()
-            && let Some(&shape_index) = needed_shapes.get(pattern.shape_id.as_bytes())
-            && shapes[shape_index as usize].len() >= 2
-        {
-            shapes[shape_index as usize]
-                .iter()
-                .map(|&(_, point)| point)
-                .collect()
-        } else {
-            ordered_indices
-                .iter()
-                .map(|&stop_index| {
-                    materialized_stops
-                        .resolved_stop_points
-                        .get(&(stop_index, route.mode))
-                        .copied()
-                        .unwrap_or(raw_stops[stop_index as usize].point)
-                })
-                .collect()
-        };
-
-        if let Some(adjusted) = profile.hooks.adjust_route_shape(
-            &route.route_id,
-            &route.short_name,
-            route.mode,
-            &points,
-        ) {
-            points = adjusted;
-        }
-        if points.len() < 2 {
-            continue;
-        }
-
-        let ordered_stop_ids: Vec<String> = ordered_indices
-            .into_iter()
-            .map(|stop_index| raw_stops[stop_index as usize].stop_id.clone())
-            .collect();
-
-        patterns.push(GtfsRoutePattern {
-            route_id: route.route_id.clone(),
-            agency_id: route.agency_id.clone(),
-            route_short_name: route.short_name.clone(),
-            route_long_name: route.long_name.clone(),
-            headsign: pattern.headsign,
-            shape_id: pattern.shape_id,
-            mode: route.mode,
-            points,
-            ordered_stop_ids,
-            force_raw_gtfs_shape,
-        });
-    }
-
-    patterns.sort_unstable_by(|left, right| {
-        left.route_id
-            .cmp(&right.route_id)
-            .then_with(|| left.shape_id.cmp(&right.shape_id))
-    });
-    patterns
-}
-
-fn compute_feed_bounding_box(
-    stops: &[GtfsStopEntry],
-    patterns: &[GtfsRoutePattern],
-    profile: &FeedProfile,
-    stats: &mut GtfsLoadStats,
-) -> BoundingBox {
-    let stop_points: Vec<[f64; 2]> = stops.iter().map(|stop| stop.point).collect();
-    let (mut bbox, excluded) = compute_outlier_filtered_bbox(&stop_points);
-    stats.outlier_stops_excluded_from_bbox = excluded;
-    if !bbox.is_valid() {
-        let shape_points: Vec<[f64; 2]> = patterns
-            .iter()
-            .flat_map(|pattern| pattern.points.iter().copied())
-            .collect();
-        let (shape_bbox, _) = compute_outlier_filtered_bbox(&shape_points);
-        bbox = shape_bbox;
-    }
-    bbox.expand(profile.config.bbox_margin_deg)
 }
