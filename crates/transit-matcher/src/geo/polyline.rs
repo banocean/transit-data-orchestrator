@@ -1,5 +1,16 @@
 use super::primitives::distance_meters;
 
+const BEZIER_DEDUP_SPACING_M: f64 = 1.5;
+const MIN_SEGMENT_LENGTH_M: f64 = 1e-3;
+const MIN_VECTOR_LENGTH_DEG: f64 = 1e-12;
+const STRAIGHT_TURN_COSINE_THRESHOLD: f64 = 0.9994;
+const MIN_HALF_ANGLE_SINE: f64 = 1e-4;
+const MAX_CORNER_LEG_RATIO: f64 = 0.45;
+const BEZIER_ANGLE_STEP_RAD: f64 = std::f64::consts::PI / 20.0;
+const MIN_BEZIER_STEPS: usize = 6;
+const MAX_BEZIER_STEPS: usize = 16;
+const OUTPUT_CAPACITY_FACTOR: usize = 4;
+
 pub fn subsample_shape(points: &[[f64; 2]], step_meters: f64) -> Vec<[f64; 2]> {
     if points.len() <= 2 {
         return points.to_vec();
@@ -79,12 +90,12 @@ pub fn smooth_path_bezier_points(
         return raw_points.to_vec();
     }
 
-    let points = deduplicate_close_points(raw_points, 1.5);
+    let points = deduplicate_close_points(raw_points, BEZIER_DEDUP_SPACING_M);
     if points.len() < 3 {
         return points;
     }
 
-    let mut output = Vec::with_capacity(points.len() * 4);
+    let mut output = Vec::with_capacity(points.len() * OUTPUT_CAPACITY_FACTOR);
     output.push(points[0]);
 
     for index in 1..points.len() - 1 {
@@ -94,7 +105,8 @@ pub fn smooth_path_bezier_points(
 
         let distance_from_previous = distance_meters(previous, current);
         let distance_to_next = distance_meters(current, next);
-        if distance_from_previous < 1e-3 || distance_to_next < 1e-3 {
+        if distance_from_previous < MIN_SEGMENT_LENGTH_M || distance_to_next < MIN_SEGMENT_LENGTH_M
+        {
             continue;
         }
 
@@ -112,7 +124,7 @@ pub fn smooth_path_bezier_points(
             + outgoing_vector[1] * outgoing_vector[1])
             .sqrt();
 
-        if incoming_length < 1e-12 || outgoing_length < 1e-12 {
+        if incoming_length < MIN_VECTOR_LENGTH_DEG || outgoing_length < MIN_VECTOR_LENGTH_DEG {
             output.push(current);
             continue;
         }
@@ -121,17 +133,18 @@ pub fn smooth_path_bezier_points(
             incoming_vector[0] * outgoing_vector[0] + incoming_vector[1] * outgoing_vector[1];
         let turn_cosine = (dot_product / (incoming_length * outgoing_length)).clamp(-1.0, 1.0);
 
-        if turn_cosine > 0.9994 {
+        if turn_cosine > STRAIGHT_TURN_COSINE_THRESHOLD {
             output.push(current);
             continue;
         }
 
         let turn_angle_radians = turn_cosine.acos();
-        let half_angle_sine = (turn_angle_radians * 0.5).sin().max(1e-4);
+        let half_angle_sine = (turn_angle_radians * 0.5).sin().max(MIN_HALF_ANGLE_SINE);
         let desired_leg_meters = (2.0 * max_offset_meters / half_angle_sine).min(max_leg_meters);
 
-        let incoming_ratio = (desired_leg_meters / distance_from_previous).min(0.45);
-        let outgoing_ratio = (desired_leg_meters / distance_to_next).min(0.45);
+        let incoming_ratio =
+            (desired_leg_meters / distance_from_previous).min(MAX_CORNER_LEG_RATIO);
+        let outgoing_ratio = (desired_leg_meters / distance_to_next).min(MAX_CORNER_LEG_RATIO);
 
         let arc_start = [
             current[0] + (previous[0] - current[0]) * incoming_ratio,
@@ -142,8 +155,8 @@ pub fn smooth_path_bezier_points(
             current[1] + (next[1] - current[1]) * outgoing_ratio,
         ];
 
-        let steps =
-            ((turn_angle_radians / (std::f64::consts::PI / 20.0)).ceil() as usize).clamp(6, 16);
+        let steps = ((turn_angle_radians / BEZIER_ANGLE_STEP_RAD).ceil() as usize)
+            .clamp(MIN_BEZIER_STEPS, MAX_BEZIER_STEPS);
         append_quadratic_bezier_arc(arc_start, current, arc_end, steps, &mut output);
     }
 
