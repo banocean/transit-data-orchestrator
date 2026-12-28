@@ -74,10 +74,7 @@ fn scan_features_pass(
 ) -> MatcherResult<(ExtractedOsm, Option<ExtractedOsm>, Option<u64>)> {
     let rail_capture_config = capture_rail.then(|| {
         let mut rail_config = MatchConfig::default();
-        rail_config.exclude_modes(&[
-            transit_registry::TransitMode::Bus,
-            transit_registry::TransitMode::Trolleybus,
-        ]);
+        rail_config.set_included_modes(crate::config::NON_ROAD_TRANSIT_MODES);
         rail_config
     });
     let mut reader =

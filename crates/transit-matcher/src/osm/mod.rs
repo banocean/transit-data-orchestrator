@@ -151,7 +151,7 @@ mod tests {
         capture.files.insert(fake_path.clone(), extracted);
 
         let mut config = MatchConfig::default();
-        config.exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
+        config.set_included_modes(crate::config::NON_ROAD_TRANSIT_MODES);
         let overrides = OsmOverrides::default();
         let polish_names = names::polish();
 
