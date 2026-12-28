@@ -1,5 +1,5 @@
 mod helpers;
-mod transfers;
+mod related_stops;
 
 use std::collections::HashMap;
 
@@ -13,14 +13,11 @@ use crate::config::names::codes_conflict;
 use crate::config::overrides::{StopPairRule, TrackedRule};
 use crate::config::{CrossFeedRules, NamePolicy, PlatformLinkStrategy, StopMergeConfig};
 use crate::fast_hash::{FastHashMap, FastHashSet};
-use crate::geo::distance_meters;
+use crate::geo::{cell_coords, distance_meters, uniform_grid_step};
 
 use super::stops_resolve::ResolvedStop;
-use helpers::{
-    UnionFind, cell_coords, compute_stable_id, modes_can_merge, ordered_pair,
-    pending_matches_selector, uniform_grid_step,
-};
-use transfers::{CanonicalTransferMeta, link_transfer_hubs};
+use helpers::{UnionFind, compute_stable_id, ordered_pair, pending_matches_selector};
+use related_stops::{CanonicalStopGroupMeta, link_related_stops};
 
 /// Per-feed merge metadata retained across regions so `finish()` consolidates deterministically.
 #[derive(Debug, Clone)]
@@ -56,7 +53,11 @@ pub fn placement_rank(placement: StopPlacement) -> u8 {
 }
 
 fn can_auto_merge_modes_and_pins(left: &PendingStop, right: &PendingStop) -> bool {
-    modes_can_merge(left.resolved.mode, right.resolved.mode)
+    left.merge_cfg
+        .modes_can_merge(left.resolved.mode, right.resolved.mode)
+        && right
+            .merge_cfg
+            .modes_can_merge(left.resolved.mode, right.resolved.mode)
         && left.resolved.pin_single_platform == right.resolved.pin_single_platform
 }
 
@@ -374,7 +375,7 @@ fn materialize_cluster(
     pending: &[PendingStop],
     builder: &mut TransitRegistryBuilder,
     mode_stop_lookup: &mut FastHashMap<(FeedId, String, TransitMode), CanonicalStopId>,
-) -> CanonicalTransferMeta {
+) -> CanonicalStopGroupMeta {
     let winner = &pending[cluster[0]];
 
     let mut modes: Vec<TransitMode> = Vec::new();
@@ -398,7 +399,7 @@ fn materialize_cluster(
     let mut wants_all_station_platforms = false;
     let mut wants_all_when_uncoded = false;
     let mut compatible_modes = PlatformModes::NONE;
-    let mut transfer_radius_m = 0.0_f64;
+    let mut related_stop_radius_m = 0.0_f64;
 
     for &index in &cluster {
         let stop = &pending[index];
@@ -458,7 +459,7 @@ fn materialize_cluster(
         }
         any_pin_single_platform |= stop.resolved.pin_single_platform;
         compatible_modes |= stop.compatible_platform_modes;
-        transfer_radius_m = transfer_radius_m.max(stop.merge_cfg.transfer_link_radius_m);
+        related_stop_radius_m = related_stop_radius_m.max(stop.merge_cfg.related_stop_link_radius_m);
         match stop.platform_linking {
             PlatformLinkStrategy::AllStationPlatforms => wants_all_station_platforms = true,
             PlatformLinkStrategy::AllStationPlatformsWhenUncoded => {
@@ -575,10 +576,10 @@ fn materialize_cluster(
         }
     }
 
-    CanonicalTransferMeta {
+    CanonicalStopGroupMeta {
         stop_id,
         point: winner.resolved.point,
-        transfer_radius_m,
+        related_stop_radius_m,
         station_id: best_station_id,
         group_keys,
         parent_stations,
@@ -587,7 +588,7 @@ fn materialize_cluster(
 }
 
 /// Consolidates resolved stops across all regions deterministically, materializes canonical
-/// stops, links platforms and stations, and connects transfer hubs.
+/// stops, links platforms and stations, and connects visually related stop groups.
 pub fn consolidate_and_link_stops(
     mut pending: Vec<PendingStop>,
     feed_merge_rules: &[FeedMergeRules],
@@ -640,9 +641,9 @@ pub fn consolidate_and_link_stops(
     let mut ordered_clusters: Vec<Vec<usize>> = clusters.into_values().collect();
     ordered_clusters.sort_unstable_by_key(|cluster| cluster[0]);
 
-    let mut transfer_metas = Vec::with_capacity(ordered_clusters.len());
+    let mut stop_groups = Vec::with_capacity(ordered_clusters.len());
     for cluster in ordered_clusters {
-        transfer_metas.push(materialize_cluster(
+        stop_groups.push(materialize_cluster(
             cluster,
             &pending,
             builder,
@@ -650,7 +651,7 @@ pub fn consolidate_and_link_stops(
         ));
     }
 
-    link_transfer_hubs(&pending, &transfer_metas, cross_feed, builder);
+    link_related_stops(&pending, &stop_groups, cross_feed, builder);
     mode_stop_lookup
 }
 
@@ -800,12 +801,12 @@ mod tests {
                 items.reverse();
             }
 
-            let cross_feed = CrossFeedRules::new().link_transfer(
+            let cross_feed = CrossFeedRules::new().link_related_stops(
                 StopRef::new("warsaw_wtp", StopSelector::id("METRO_C")),
                 StopRef::new("poland_trains", StopSelector::id("S_NAT")),
             );
             consolidate_and_link_stops(items, &[], &cross_feed, &mut builder);
-            assert_eq!(cross_feed.link_transfers[0].hits(), 1);
+            assert_eq!(cross_feed.link_related_stops[0].hits(), 1);
             builder.finalize()
         };
 

@@ -4,41 +4,43 @@ use transit_registry::{CanonicalStopId, FeedId, StationId, TransitRegistryBuilde
 
 use crate::config::CrossFeedRules;
 use crate::fast_hash::FastHashMap;
-use crate::geo::distance_meters;
+use crate::geo::{cell_coords, distance_meters, uniform_grid_step};
 
 use super::PendingStop;
-use super::helpers::{cell_coords, pending_matches_selector, uniform_grid_step};
+use super::helpers::pending_matches_selector;
 
-pub(super) struct CanonicalTransferMeta {
+/// Per-canonical-stop metadata retained for grouping and linking visually related stops
+/// (shared station, shared GTFS `parent_station`, or shared stop-group key).
+pub(super) struct CanonicalStopGroupMeta {
     pub stop_id: CanonicalStopId,
     pub point: [f64; 2],
-    pub transfer_radius_m: f64,
+    pub related_stop_radius_m: f64,
     pub station_id: Option<StationId>,
     pub group_keys: Vec<String>,
     pub parent_stations: Vec<(FeedId, String)>,
     pub member_indices: Vec<usize>,
 }
 
-pub(super) fn link_transfer_hubs(
+pub(super) fn link_related_stops(
     pending: &[PendingStop],
-    transfer_metas: &[CanonicalTransferMeta],
+    stop_groups: &[CanonicalStopGroupMeta],
     cross_feed: &CrossFeedRules,
     builder: &mut TransitRegistryBuilder,
 ) {
-    link_cross_feed_transfers(pending, transfer_metas, cross_feed, builder);
-    link_same_station_stops(transfer_metas, builder);
-    link_parent_station_stops(transfer_metas, builder);
-    link_group_key_stops(transfer_metas, builder);
+    link_cross_feed_related_stops(pending, stop_groups, cross_feed, builder);
+    link_same_station_stops(stop_groups, builder);
+    link_parent_station_stops(stop_groups, builder);
+    link_group_key_stops(stop_groups, builder);
 }
 
-fn link_cross_feed_transfers(
+fn link_cross_feed_related_stops(
     pending: &[PendingStop],
-    transfer_metas: &[CanonicalTransferMeta],
+    stop_groups: &[CanonicalStopGroupMeta],
     cross_feed: &CrossFeedRules,
     builder: &mut TransitRegistryBuilder,
 ) {
-    for rule in &cross_feed.link_transfers {
-        let left_stops: Vec<CanonicalStopId> = transfer_metas
+    for rule in &cross_feed.link_related_stops {
+        let left_stops: Vec<CanonicalStopId> = stop_groups
             .iter()
             .filter(|meta| {
                 meta.member_indices.iter().any(|&index| {
@@ -49,7 +51,7 @@ fn link_cross_feed_transfers(
             })
             .map(|meta| meta.stop_id)
             .collect();
-        let right_stops: Vec<CanonicalStopId> = transfer_metas
+        let right_stops: Vec<CanonicalStopId> = stop_groups
             .iter()
             .filter(|meta| {
                 meta.member_indices.iter().any(|&index| {
@@ -72,11 +74,11 @@ fn link_cross_feed_transfers(
 }
 
 fn link_same_station_stops(
-    transfer_metas: &[CanonicalTransferMeta],
+    stop_groups: &[CanonicalStopGroupMeta],
     builder: &mut TransitRegistryBuilder,
 ) {
     let mut by_station: FastHashMap<StationId, Vec<CanonicalStopId>> = FastHashMap::default();
-    for meta in transfer_metas {
+    for meta in stop_groups {
         if let Some(station_id) = meta.station_id {
             by_station.entry(station_id).or_default().push(meta.stop_id);
         }
@@ -91,11 +93,11 @@ fn link_same_station_stops(
 }
 
 fn link_parent_station_stops(
-    transfer_metas: &[CanonicalTransferMeta],
+    stop_groups: &[CanonicalStopGroupMeta],
     builder: &mut TransitRegistryBuilder,
 ) {
     let mut by_parent: HashMap<(FeedId, String), Vec<usize>> = HashMap::new();
-    for (index, meta) in transfer_metas.iter().enumerate() {
+    for (index, meta) in stop_groups.iter().enumerate() {
         for parent_station in &meta.parent_stations {
             by_parent
                 .entry(parent_station.clone())
@@ -105,10 +107,10 @@ fn link_parent_station_stops(
     }
     for group in by_parent.values() {
         for pos_left in 0..group.len() {
-            let left = &transfer_metas[group[pos_left]];
+            let left = &stop_groups[group[pos_left]];
             for &right_index in &group[pos_left + 1..] {
-                let right = &transfer_metas[right_index];
-                let radius = left.transfer_radius_m.max(right.transfer_radius_m);
+                let right = &stop_groups[right_index];
+                let radius = left.related_stop_radius_m.max(right.related_stop_radius_m);
                 if distance_meters(left.point, right.point) <= radius {
                     builder.stops.connect(left.stop_id, right.stop_id);
                 }
@@ -118,22 +120,22 @@ fn link_parent_station_stops(
 }
 
 fn link_group_key_stops(
-    transfer_metas: &[CanonicalTransferMeta],
+    stop_groups: &[CanonicalStopGroupMeta],
     builder: &mut TransitRegistryBuilder,
 ) {
-    let max_transfer_radius = transfer_metas
+    let max_radius = stop_groups
         .iter()
-        .map(|meta| meta.transfer_radius_m)
+        .map(|meta| meta.related_stop_radius_m)
         .fold(0.0_f64, f64::max);
-    if max_transfer_radius <= 0.0 {
+    if max_radius <= 0.0 {
         return;
     }
 
     let (lng_deg, lat_deg) =
-        uniform_grid_step(transfer_metas.iter().map(|meta| meta.point), max_transfer_radius);
+        uniform_grid_step(stop_groups.iter().map(|meta| meta.point), max_radius);
     let mut group_grid: HashMap<(String, i64, i64), Vec<usize>> = HashMap::new();
-    for (index, meta) in transfer_metas.iter().enumerate() {
-        if meta.transfer_radius_m <= 0.0 {
+    for (index, meta) in stop_groups.iter().enumerate() {
+        if meta.related_stop_radius_m <= 0.0 {
             continue;
         }
         let (cell_x, cell_y) = cell_coords(meta.point, lng_deg, lat_deg);
@@ -145,8 +147,8 @@ fn link_group_key_stops(
         }
     }
 
-    for (index, meta) in transfer_metas.iter().enumerate() {
-        if meta.transfer_radius_m <= 0.0 {
+    for (index, meta) in stop_groups.iter().enumerate() {
+        if meta.related_stop_radius_m <= 0.0 {
             continue;
         }
         let (cell_x, cell_y) = cell_coords(meta.point, lng_deg, lat_deg);
@@ -161,8 +163,8 @@ fn link_group_key_stops(
                         if other_index <= index {
                             continue;
                         }
-                        let other = &transfer_metas[other_index];
-                        let radius = meta.transfer_radius_m.min(other.transfer_radius_m);
+                        let other = &stop_groups[other_index];
+                        let radius = meta.related_stop_radius_m.min(other.related_stop_radius_m);
                         if distance_meters(meta.point, other.point) <= radius {
                             builder.stops.connect(meta.stop_id, other.stop_id);
                         }

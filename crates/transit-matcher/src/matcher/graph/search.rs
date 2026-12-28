@@ -89,7 +89,6 @@ impl EdgeStateTable {
         }
     }
 
-    #[inline]
     fn get_distance(&self, edge_index: u32) -> f32 {
         match self {
             Self::Dense {
@@ -110,7 +109,6 @@ impl EdgeStateTable {
         }
     }
 
-    #[inline]
     fn get_parent(&self, edge_index: u32) -> u32 {
         match self {
             Self::Dense {
@@ -129,7 +127,6 @@ impl EdgeStateTable {
         }
     }
 
-    #[inline]
     fn set(&mut self, edge_index: u32, cost: f32, previous_edge: u32) {
         match self {
             Self::Dense {
@@ -172,7 +169,6 @@ impl SearchWorkspace {
         }
     }
 
-    #[inline]
     fn turn_penalty(
         incoming_edge: GraphEdge,
         outgoing_edge: GraphEdge,

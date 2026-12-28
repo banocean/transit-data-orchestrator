@@ -2,22 +2,6 @@ use transit_registry::{OsmId, TransitMode};
 
 use super::PendingStop;
 
-/// Surface street modes may share bays/platforms, whereas rail/subway/ferry/aerial stay separate
-/// canonical stops from street stops and connect as transfer siblings.
-#[inline]
-pub(super) fn modes_can_merge(left: TransitMode, right: TransitMode) -> bool {
-    if left == right {
-        return true;
-    }
-    let is_street = |mode: TransitMode| {
-        matches!(
-            mode,
-            TransitMode::Tram | TransitMode::Bus | TransitMode::Trolleybus | TransitMode::CableTram
-        )
-    };
-    is_street(left) && is_street(right)
-}
-
 /// Deterministic FNV-1a 64-bit hash used to compute rebuild-stable `CanonicalStop::stable_id`.
 fn fnv1a_64(parts: &[&[u8]]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -110,27 +94,6 @@ pub(super) fn pending_matches_selector(
         stop.resolved.clean_code.as_deref(),
         stop.resolved.mode,
         stop.resolved.point,
-    )
-}
-
-pub(super) fn uniform_grid_step(
-    points: impl Iterator<Item = [f64; 2]>,
-    radius_m: f64,
-) -> (f64, f64) {
-    let lat_deg = (radius_m / 110_540.0).max(1e-4);
-    let min_cos = points
-        .map(|point| point[1].to_radians().cos().abs())
-        .fold(1.0_f64, f64::min)
-        .max(0.15);
-    let lng_deg = (radius_m / (111_320.0 * min_cos)).max(1e-4);
-    (lng_deg, lat_deg)
-}
-
-#[inline]
-pub(super) fn cell_coords(point: [f64; 2], lng_deg: f64, lat_deg: f64) -> (i64, i64) {
-    (
-        (point[0] / lng_deg).floor() as i64,
-        (point[1] / lat_deg).floor() as i64,
     )
 }
 

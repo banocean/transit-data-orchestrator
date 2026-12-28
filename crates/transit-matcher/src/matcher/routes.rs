@@ -5,10 +5,10 @@ use rayon::prelude::*;
 use transit_registry::routes::{GtfsRouteRef, RouteRecord};
 use transit_registry::{FeedId, SegmentId, TransitMode, TransitRegistryBuilder};
 
-use crate::config::{FeedProfile, MatchConfig};
+use crate::config::{FeedProfile, MatchConfig, ModeSnapRule};
 use crate::fast_hash::FastHashMap;
 use crate::geo::{smooth_path_bezier_points, subsample_shape};
-use crate::gtfs::GtfsData;
+use crate::gtfs::{GtfsData, GtfsRoutePattern};
 use crate::osm::OsmData;
 
 use super::graph::{MatchedShape, SearchWorkspace, TrackGraph, match_shape};
@@ -22,7 +22,6 @@ struct NodeNeighbors {
 }
 
 impl NodeNeighbors {
-    #[inline]
     fn insert(&mut self, neighbor: u32) {
         match self.count {
             0 => {
@@ -42,7 +41,6 @@ impl NodeNeighbors {
         }
     }
 
-    #[inline]
     fn is_junction(&self) -> bool {
         self.count != 2
     }
@@ -143,6 +141,249 @@ fn quantize_points(pts: &[[f64; 2]]) -> Vec<(i32, i32)> {
         .collect()
 }
 
+struct UniqueShapeJob<'a> {
+    feed_index: usize,
+    mode: TransitMode,
+    points: &'a [[f64; 2]],
+}
+
+struct GraphJunctions {
+    neighbors: Vec<NodeNeighbors>,
+    is_endpoint: Vec<bool>,
+}
+
+type GraphJunctionMap = FastHashMap<TransitMode, GraphJunctions>;
+
+fn deduplicate_shape_jobs<'a>(
+    feeds: &'a [(FeedId, &FeedProfile, &'a GtfsData)],
+    graphs: &FastHashMap<TransitMode, TrackGraph>,
+) -> (Vec<UniqueShapeJob<'a>>, Vec<Vec<Option<usize>>>) {
+    let mut unique_jobs: Vec<UniqueShapeJob<'a>> = Vec::new();
+    let mut dedup_map: HashMap<ShapeDedupKey, usize> = HashMap::new();
+    let mut pattern_job_indices: Vec<Vec<Option<usize>>> = Vec::with_capacity(feeds.len());
+
+    for (feed_index, &(_, _profile, gtfs)) in feeds.iter().enumerate() {
+        let mut feed_pattern_jobs = Vec::with_capacity(gtfs.patterns.len());
+        for pattern in &gtfs.patterns {
+            if pattern.force_raw_gtfs_shape || graph_for_mode(graphs, pattern.mode).is_none() {
+                feed_pattern_jobs.push(None);
+                continue;
+            }
+            let key = ShapeDedupKey {
+                feed_idx: feed_index,
+                mode: pattern.mode,
+                points_q6: quantize_points(&pattern.points),
+            };
+            let job_index = *dedup_map.entry(key).or_insert_with(|| {
+                let id = unique_jobs.len();
+                unique_jobs.push(UniqueShapeJob {
+                    feed_index,
+                    mode: pattern.mode,
+                    points: &pattern.points,
+                });
+                id
+            });
+            feed_pattern_jobs.push(Some(job_index));
+        }
+        pattern_job_indices.push(feed_pattern_jobs);
+    }
+
+    (unique_jobs, pattern_job_indices)
+}
+
+fn detect_graph_junctions(
+    graphs: &FastHashMap<TransitMode, TrackGraph>,
+    unique_jobs: &[UniqueShapeJob<'_>],
+    matched_jobs: &[MatchedShape],
+) -> GraphJunctionMap {
+    let mut graph_junctions: GraphJunctionMap = FastHashMap::default();
+    for (&graph_mode, graph) in graphs {
+        graph_junctions.insert(
+            graph_mode,
+            GraphJunctions {
+                neighbors: vec![NodeNeighbors::default(); graph.node_count()],
+                is_endpoint: vec![false; graph.node_count()],
+            },
+        );
+    }
+
+    for (job, matched) in unique_jobs.iter().zip(matched_jobs) {
+        let Some(graph) = graph_for_mode(graphs, job.mode) else {
+            continue;
+        };
+        let Some(junctions) = graph_junctions.get_mut(&graph.mode) else {
+            continue;
+        };
+        for chain in &matched.chains {
+            if chain.len() < 2 {
+                continue;
+            }
+            junctions.is_endpoint[chain[0] as usize] = true;
+            junctions.is_endpoint[*chain.last().unwrap() as usize] = true;
+            for pair in chain.windows(2) {
+                let (from_node, to_node) = (pair[0], pair[1]);
+                junctions.neighbors[from_node as usize].insert(to_node);
+                junctions.neighbors[to_node as usize].insert(from_node);
+            }
+        }
+    }
+
+    graph_junctions
+}
+
+fn collect_edge_way_names(graph: &TrackGraph, nodes: &[u32], out_names: &mut Vec<String>) {
+    for pair in nodes.windows(2) {
+        if let Some(way_name) = graph.edge_way_name(pair[0], pair[1])
+            && !out_names.iter().any(|existing| existing == way_name)
+        {
+            out_names.push(way_name.to_string());
+        }
+    }
+}
+
+fn materialize_matched_segments(
+    mode: TransitMode,
+    rule: &ModeSnapRule,
+    matched: &MatchedShape,
+    graph: &TrackGraph,
+    junctions: &GraphJunctions,
+    segment_way_names_cache: &mut FastHashMap<SegmentId, Vec<String>>,
+    builder: &mut TransitRegistryBuilder,
+) -> (Vec<SegmentId>, Vec<String>) {
+    let mut segment_ids: Vec<SegmentId> = Vec::new();
+    let mut osm_names: Vec<String> = Vec::new();
+
+    for chain in &matched.chains {
+        if chain.len() < 2 {
+            continue;
+        }
+        let mut segment_start = 0usize;
+        for index in 1..chain.len() {
+            let node = chain[index];
+            let split_here = index == chain.len() - 1
+                || junctions.is_endpoint[node as usize]
+                || junctions.neighbors[node as usize].is_junction();
+            if !split_here {
+                continue;
+            }
+            let sub_chain = &chain[segment_start..=index];
+            if sub_chain.len() >= 2 {
+                let osm_chain: Vec<i64> = sub_chain
+                    .iter()
+                    .map(|&node_id| graph.osm_node_ids[node_id as usize])
+                    .collect();
+                let segment_id = if let Some(existing) =
+                    builder.routes.segment_by_chain(mode, &osm_chain)
+                {
+                    if let Some(cached_names) = segment_way_names_cache.get(&existing) {
+                        for way_name in cached_names {
+                            if !osm_names.contains(way_name) {
+                                osm_names.push(way_name.clone());
+                            }
+                        }
+                    } else {
+                        collect_edge_way_names(graph, sub_chain, &mut osm_names);
+                    }
+                    existing
+                } else {
+                    let first_node = sub_chain[0];
+                    let last_node = *sub_chain.last().unwrap();
+                    let from_junction = builder.routes.get_or_insert_junction(
+                        graph.osm_node_ids[first_node as usize],
+                        graph.coords_wgs84[first_node as usize],
+                    );
+                    let to_junction = builder.routes.get_or_insert_junction(
+                        graph.osm_node_ids[last_node as usize],
+                        graph.coords_wgs84[last_node as usize],
+                    );
+                    let raw_coords: Vec<[f64; 2]> = sub_chain
+                        .iter()
+                        .map(|&node_id| graph.coords_wgs84[node_id as usize])
+                        .collect();
+                    let bezier = smooth_path_bezier_points(
+                        &raw_coords,
+                        rule.bezier_max_offset_m,
+                        rule.bezier_max_leg_m,
+                    );
+                    let mut segment_way_names = Vec::new();
+                    collect_edge_way_names(graph, sub_chain, &mut segment_way_names);
+                    for way_name in &segment_way_names {
+                        if !osm_names.contains(way_name) {
+                            osm_names.push(way_name.clone());
+                        }
+                    }
+                    let id = builder.routes.insert_segment(
+                        mode,
+                        from_junction,
+                        to_junction,
+                        osm_chain,
+                        bezier,
+                        segment_way_names.clone(),
+                    );
+                    segment_way_names_cache.insert(id, segment_way_names);
+                    id
+                };
+                if segment_ids.last() != Some(&segment_id) {
+                    segment_ids.push(segment_id);
+                }
+            }
+            segment_start = index;
+        }
+    }
+
+    (segment_ids, osm_names)
+}
+
+fn build_raw_gtfs_fallback_segment(
+    pattern: &GtfsRoutePattern,
+    config: &MatchConfig,
+    rule: &ModeSnapRule,
+    builder: &mut TransitRegistryBuilder,
+) -> Option<SegmentId> {
+    if !(pattern.force_raw_gtfs_shape || rule.allow_raw_gtfs_shape_fallback)
+        || pattern.points.len() < 2
+    {
+        return None;
+    }
+
+    let subsampled = subsample_shape(&pattern.points, config.sample_step_m);
+    let bezier = smooth_path_bezier_points(
+        &subsampled,
+        rule.bezier_max_offset_m,
+        rule.bezier_max_leg_m,
+    );
+    if bezier.len() < 2 {
+        return None;
+    }
+
+    let start_point = bezier[0];
+    let end_point = *bezier.last().unwrap();
+    let start_id = synthetic_gtfs_node_id(pattern.mode, start_point);
+    let shape_mid_id = synthetic_gtfs_shape_id(pattern.mode, &bezier);
+    let end_id = synthetic_gtfs_node_id(pattern.mode, end_point);
+    let synthetic_chain = vec![start_id, shape_mid_id, end_id];
+
+    let segment_id =
+        if let Some(existing) = builder.routes.segment_by_chain(pattern.mode, &synthetic_chain) {
+            existing
+        } else {
+            let from_junction = builder
+                .routes
+                .get_or_insert_junction(start_id, start_point);
+            let to_junction = builder.routes.get_or_insert_junction(end_id, end_point);
+            builder.routes.insert_segment(
+                pattern.mode,
+                from_junction,
+                to_junction,
+                synthetic_chain,
+                bezier,
+                Vec::new(),
+            )
+        };
+
+    Some(segment_id)
+}
+
 /// Map-matches all route patterns across a region's feeds using shape deduplication, parallel
 /// Viterbi HMM matching, inline `NodeNeighbors` junction splitting, and raw-shape passthrough
 /// for modes like `Ferry` / `AerialLift`.
@@ -154,105 +395,32 @@ pub fn match_region_routes(
     let mut summary = RouteMatchSummary::default();
     let mut pending_routes: Vec<PendingRoute> = Vec::new();
 
-    // 1. Deduplicate shapes across patterns that need OSM map-matching.
-    struct UniqueShapeJob<'a> {
-        feed_idx: usize,
-        mode: TransitMode,
-        points: &'a [[f64; 2]],
-    }
-
-    let mut unique_jobs: Vec<UniqueShapeJob<'_>> = Vec::new();
-    let mut dedup_map: HashMap<ShapeDedupKey, usize> = HashMap::new();
-    let mut pattern_job_idx: Vec<Vec<Option<usize>>> = Vec::with_capacity(feeds.len());
-
-    for (feed_idx, &(_, _profile, gtfs)) in feeds.iter().enumerate() {
-        let mut pat_map = Vec::with_capacity(gtfs.patterns.len());
-        for pat in &gtfs.patterns {
-            if pat.force_raw_gtfs_shape || graph_for_mode(graphs, pat.mode).is_none() {
-                pat_map.push(None);
-                continue;
-            }
-            let key = ShapeDedupKey {
-                feed_idx,
-                mode: pat.mode,
-                points_q6: quantize_points(&pat.points),
-            };
-            let job_idx = *dedup_map.entry(key).or_insert_with(|| {
-                let id = unique_jobs.len();
-                unique_jobs.push(UniqueShapeJob {
-                    feed_idx,
-                    mode: pat.mode,
-                    points: &pat.points,
-                });
-                id
-            });
-            pat_map.push(Some(job_idx));
-        }
-        pattern_job_idx.push(pat_map);
-    }
-
+    let (unique_jobs, pattern_job_indices) = deduplicate_shape_jobs(feeds, graphs);
     summary.unique_shapes_matched = unique_jobs.len();
 
-    // 2. Match every unique shape once in parallel using thread-local SearchWorkspaces.
     let matched_jobs: Vec<MatchedShape> = unique_jobs
         .par_iter()
-        .map_init(SearchWorkspace::new, |ws, job| {
+        .map_init(SearchWorkspace::new, |workspace, job| {
             let Some(graph) = graph_for_mode(graphs, job.mode) else {
                 return MatchedShape::default();
             };
-            let config = &feeds[job.feed_idx].1.config;
-            match_shape(graph, job.mode, job.points, config, ws)
+            let config = &feeds[job.feed_index].1.config;
+            match_shape(graph, job.mode, job.points, config, workspace)
         })
         .collect();
 
-    // 3. Zero-alloc inline `NodeNeighbors` junction detection per backing graph mode!
-    let mut graph_junctions: FastHashMap<TransitMode, (Vec<NodeNeighbors>, Vec<bool>)> =
-        FastHashMap::default();
-    for (&g_mode, graph) in graphs {
-        graph_junctions.insert(
-            g_mode,
-            (
-                vec![NodeNeighbors::default(); graph.node_count()],
-                vec![false; graph.node_count()],
-            ),
-        );
-    }
-
-    for (job, matched) in unique_jobs.iter().zip(&matched_jobs) {
-        let Some(graph) = graph_for_mode(graphs, job.mode) else {
-            continue;
-        };
-        let Some((neighbors, is_endpoint)) = graph_junctions.get_mut(&graph.mode) else {
-            continue;
-        };
-        for chain in &matched.chains {
-            if chain.len() < 2 {
-                continue;
-            }
-            is_endpoint[chain[0] as usize] = true;
-            is_endpoint[*chain.last().unwrap() as usize] = true;
-            for pair in chain.windows(2) {
-                let (u, v) = (pair[0], pair[1]);
-                neighbors[u as usize].insert(v);
-                neighbors[v as usize].insert(u);
-            }
-        }
-    }
-
-    // Cache way names per inserted SegmentId so routes reusing an existing segment
-    // STILL receive complete `osm_names`!
+    let graph_junctions = detect_graph_junctions(graphs, &unique_jobs, &matched_jobs);
     let mut segment_way_names_cache: FastHashMap<SegmentId, Vec<String>> = FastHashMap::default();
 
-    // 4. Materialize deduplicated TrackSegments and PendingRoutes.
-    for (feed_idx, &(feed_id, profile, gtfs)) in feeds.iter().enumerate() {
-        for (pat_idx, pat) in gtfs.patterns.iter().enumerate() {
-            let rule = profile.config.modes.get(pat.mode);
-            let display_name = if !pat.route_short_name.is_empty() {
-                pat.route_short_name.clone()
-            } else if !pat.route_long_name.is_empty() {
-                pat.route_long_name.clone()
+    for (feed_index, &(feed_id, profile, gtfs)) in feeds.iter().enumerate() {
+        for (pattern_index, pattern) in gtfs.patterns.iter().enumerate() {
+            let rule = profile.config.modes.get(pattern.mode);
+            let display_name = if !pattern.route_short_name.is_empty() {
+                pattern.route_short_name.clone()
+            } else if !pattern.route_long_name.is_empty() {
+                pattern.route_long_name.clone()
             } else {
-                pat.route_id.clone()
+                pattern.route_id.clone()
             };
 
             let mut segment_ids: Vec<SegmentId> = Vec::new();
@@ -260,141 +428,29 @@ pub fn match_region_routes(
             let mut snap_failures = 0usize;
             let mut route_gaps = 0usize;
 
-            if let Some(job_idx) = pattern_job_idx[feed_idx][pat_idx] {
-                let matched = &matched_jobs[job_idx];
+            if let Some(job_index) = pattern_job_indices[feed_index][pattern_index] {
+                let matched = &matched_jobs[job_index];
                 snap_failures = matched.snap_failures;
                 route_gaps = matched.route_gaps;
-                if let Some(graph) = graph_for_mode(graphs, pat.mode) {
-                    let (neighbors, is_endpoint) = &graph_junctions[&graph.mode];
-
-                    for chain in &matched.chains {
-                        if chain.len() < 2 {
-                            continue;
-                        }
-                        let mut seg_start = 0usize;
-                        for i in 1..chain.len() {
-                            let node = chain[i];
-                            let split_here = i == chain.len() - 1
-                                || is_endpoint[node as usize]
-                                || neighbors[node as usize].is_junction();
-                            if !split_here {
-                                continue;
-                            }
-                            let sub = &chain[seg_start..=i];
-                            if sub.len() >= 2 {
-                                let osm_chain: Vec<i64> = sub
-                                    .iter()
-                                    .map(|&u| graph.osm_node_ids[u as usize])
-                                    .collect();
-                                let seg_id = if let Some(existing) =
-                                    builder.routes.segment_by_chain(pat.mode, &osm_chain)
-                                {
-                                    if let Some(cached) = segment_way_names_cache.get(&existing) {
-                                        for wn in cached {
-                                            if !osm_names.contains(wn) {
-                                                osm_names.push(wn.clone());
-                                            }
-                                        }
-                                    } else {
-                                        for pair in sub.windows(2) {
-                                            if let Some(wn) = graph.edge_way_name(pair[0], pair[1])
-                                                && !osm_names.iter().any(|s| s == wn)
-                                            {
-                                                osm_names.push(wn.to_string());
-                                            }
-                                        }
-                                    }
-                                    existing
-                                } else {
-                                    let first_u = sub[0];
-                                    let last_u = *sub.last().unwrap();
-                                    let from_j = builder.routes.get_or_insert_junction(
-                                        graph.osm_node_ids[first_u as usize],
-                                        graph.coords_wgs84[first_u as usize],
-                                    );
-                                    let to_j = builder.routes.get_or_insert_junction(
-                                        graph.osm_node_ids[last_u as usize],
-                                        graph.coords_wgs84[last_u as usize],
-                                    );
-                                    let raw_coords: Vec<[f64; 2]> = sub
-                                        .iter()
-                                        .map(|&u| graph.coords_wgs84[u as usize])
-                                        .collect();
-                                    let bezier = smooth_path_bezier_points(
-                                        &raw_coords,
-                                        rule.bezier_max_offset_m,
-                                        rule.bezier_max_leg_m,
-                                    );
-                                    let mut seg_way_names = Vec::new();
-                                    for pair in sub.windows(2) {
-                                        if let Some(wn) = graph.edge_way_name(pair[0], pair[1])
-                                            && !seg_way_names.iter().any(|s: &String| s == wn)
-                                        {
-                                            seg_way_names.push(wn.to_string());
-                                        }
-                                    }
-                                    for wn in &seg_way_names {
-                                        if !osm_names.contains(wn) {
-                                            osm_names.push(wn.clone());
-                                        }
-                                    }
-                                    let id = builder.routes.insert_segment(
-                                        pat.mode,
-                                        from_j,
-                                        to_j,
-                                        osm_chain,
-                                        bezier,
-                                        seg_way_names.clone(),
-                                    );
-                                    segment_way_names_cache.insert(id, seg_way_names);
-                                    id
-                                };
-                                if segment_ids.last() != Some(&seg_id) {
-                                    segment_ids.push(seg_id);
-                                }
-                            }
-                            seg_start = i;
-                        }
-                    }
+                if let Some(graph) = graph_for_mode(graphs, pattern.mode) {
+                    let junctions = &graph_junctions[&graph.mode];
+                    (segment_ids, osm_names) = materialize_matched_segments(
+                        pattern.mode,
+                        rule,
+                        matched,
+                        graph,
+                        junctions,
+                        &mut segment_way_names_cache,
+                        builder,
+                    );
                 }
             }
 
-            // Ferry / AerialLift / explicit raw-shape override / fallback when no OSM track matched!
             if segment_ids.is_empty()
-                && (pat.force_raw_gtfs_shape || rule.allow_raw_gtfs_shape_fallback)
-                && pat.points.len() >= 2
+                && let Some(fallback_segment) =
+                    build_raw_gtfs_fallback_segment(pattern, &profile.config, rule, builder)
             {
-                let subsampled = subsample_shape(&pat.points, profile.config.sample_step_m);
-                let bezier = smooth_path_bezier_points(
-                    &subsampled,
-                    rule.bezier_max_offset_m,
-                    rule.bezier_max_leg_m,
-                );
-                if bezier.len() >= 2 {
-                    let start_pt = bezier[0];
-                    let end_pt = *bezier.last().unwrap();
-                    let start_id = synthetic_gtfs_node_id(pat.mode, start_pt);
-                    let shape_mid_id = synthetic_gtfs_shape_id(pat.mode, &bezier);
-                    let end_id = synthetic_gtfs_node_id(pat.mode, end_pt);
-                    let synthetic_chain = vec![start_id, shape_mid_id, end_id];
-                    let seg_id = if let Some(existing) =
-                        builder.routes.segment_by_chain(pat.mode, &synthetic_chain)
-                    {
-                        existing
-                    } else {
-                        let from_j = builder.routes.get_or_insert_junction(start_id, start_pt);
-                        let to_j = builder.routes.get_or_insert_junction(end_id, end_pt);
-                        builder.routes.insert_segment(
-                            pat.mode,
-                            from_j,
-                            to_j,
-                            synthetic_chain,
-                            bezier,
-                            Vec::new(),
-                        )
-                    };
-                    segment_ids.push(seg_id);
-                }
+                segment_ids.push(fallback_segment);
             }
 
             summary.total_snap_failures += snap_failures;
@@ -410,19 +466,19 @@ pub fn match_region_routes(
                 feed_id,
                 feed_name: profile.id.clone(),
                 feed_priority: profile.priority,
-                mode: pat.mode,
+                mode: pattern.mode,
                 display_name,
-                headsign: pat.headsign.clone(),
+                headsign: pattern.headsign.clone(),
                 osm_names,
                 snap_failures,
                 route_gaps,
                 gtfs_ref: GtfsRouteRef {
                     feed: feed_id,
-                    gtfs_route_id: pat.route_id.clone(),
-                    gtfs_shape_id: pat.shape_id.clone(),
-                    route_short_name: pat.route_short_name.clone(),
-                    headsign: pat.headsign.clone(),
-                    ordered_gtfs_stop_ids: pat.ordered_stop_ids.clone(),
+                    gtfs_route_id: pattern.route_id.clone(),
+                    gtfs_shape_id: pattern.shape_id.clone(),
+                    route_short_name: pattern.route_short_name.clone(),
+                    headsign: pattern.headsign.clone(),
+                    ordered_gtfs_stop_ids: pattern.ordered_stop_ids.clone(),
                 },
                 segments: segment_ids,
             });
