@@ -2,6 +2,7 @@ pub mod config;
 pub mod error;
 pub mod fast_hash;
 pub mod geo;
+pub mod profiles;
 
 pub use config::{
     Catalog, CountrySpec, CrossFeedRules, FeedHooks, FeedOverrides, FeedProfile, MatchConfig,
@@ -9,3 +10,4 @@ pub use config::{
     StopPlacementMatch, StopRef, StopSelector,
 };
 pub use error::{MatcherError, MatcherResult};
+pub use profiles::default_catalog;
