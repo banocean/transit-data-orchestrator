@@ -41,7 +41,7 @@ pub fn load_osm_data_with_rail_capture(
 
     for path in osm_paths {
         let key = canonical_key(path);
-        if !context.config.include_buses
+        if !context.config.includes_road_modes()
             && let Some(capture) = rail_capture.as_deref()
             && let Some(cached) = capture.files.get(&key)
         {
@@ -150,10 +150,8 @@ mod tests {
         let mut capture = RailCapture::default();
         capture.files.insert(fake_path.clone(), extracted);
 
-        let config = MatchConfig {
-            include_buses: false,
-            ..Default::default()
-        };
+        let mut config = MatchConfig::default();
+        config.exclude_modes(&[TransitMode::Bus, TransitMode::Trolleybus]);
         let overrides = OsmOverrides::default();
         let polish_names = names::polish();
 

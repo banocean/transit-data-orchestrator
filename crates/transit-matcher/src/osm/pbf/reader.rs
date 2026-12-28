@@ -72,9 +72,13 @@ fn scan_features_pass(
     config: &MatchConfig,
     capture_rail: bool,
 ) -> MatcherResult<(ExtractedOsm, Option<ExtractedOsm>, Option<u64>)> {
-    let rail_capture_config = capture_rail.then(|| MatchConfig {
-        include_buses: false,
-        ..MatchConfig::default()
+    let rail_capture_config = capture_rail.then(|| {
+        let mut rail_config = MatchConfig::default();
+        rail_config.exclude_modes(&[
+            transit_registry::TransitMode::Bus,
+            transit_registry::TransitMode::Trolleybus,
+        ]);
+        rail_config
     });
     let mut reader =
         BlobReader::from_path(path).map_err(|error| MatcherError::osm_pbf(path, error.to_string()))?;
