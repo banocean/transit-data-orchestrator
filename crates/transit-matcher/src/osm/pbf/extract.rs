@@ -7,9 +7,8 @@ use crate::config::{MatchConfig, OsmOverrides};
 use crate::fast_hash::FastHashSet;
 
 use super::super::tags::{
-    build_platform_tags, classify_building, classify_exit, classify_passage, extract_extra_tags,
-    has_bus_or_psv_access, is_excluded_service_road, is_platform_tags, is_station_node_tags,
-    is_stop_node_tags, parse_platform_modes, parse_rail_way_dir, parse_road_way_dir,
+    build_platform_tags, classify_building, classify_passage, extract_extra_tags, is_platform_tags,
+    parse_platform_modes, parse_rail_way_dir, parse_road_way_dir,
 };
 use super::raw_types::{
     ExtractedOsm, MultipolygonKind, RawBuildingWay, RawExitNode, RawMultipolygon, RawPassageWay,
@@ -39,9 +38,65 @@ pub(super) fn process_tagged_node(
     let rail_capture = &mut local.rail_capture;
     let [lng, lat] = point;
 
-    let is_station = is_station_node_tags(tags.iter().copied());
-    let is_stop = is_stop_node_tags(tags.iter().copied());
-    let exit_kind = classify_exit(tags.iter().copied());
+    let mut is_station = false;
+    let mut is_stop = false;
+    let mut railway_val: Option<&str> = None;
+    let mut pt_val: Option<&str> = None;
+    let mut entrance_val: Option<&str> = None;
+    for &(key, value) in tags {
+        match key {
+            "railway" => {
+                railway_val = Some(value);
+                if matches!(value, "station" | "halt") {
+                    is_station = true;
+                }
+                if matches!(value, "tram_stop" | "platform") {
+                    is_stop = true;
+                }
+            }
+            "public_transport" => {
+                pt_val = Some(value);
+                if value == "station" {
+                    is_station = true;
+                } else if matches!(value, "stop_position" | "platform") {
+                    is_stop = true;
+                }
+            }
+            "highway" if matches!(value, "bus_stop" | "platform") => {
+                is_stop = true;
+            }
+            "amenity" if value == "ferry_terminal" => {
+                is_station = true;
+            }
+            "aerialway" if value == "station" => {
+                is_station = true;
+            }
+            "entrance" => {
+                entrance_val = Some(value);
+            }
+            _ => {}
+        }
+    }
+    let exit_kind = if railway_val == Some("subway_entrance") {
+        Some((
+            transit_registry::osm_tags::EntranceType::SubwayEntrance,
+            transit_registry::stations::ExitAttachment::SubwayEntrance,
+        ))
+    } else if pt_val == Some("entrance") {
+        Some((
+            transit_registry::osm_tags::EntranceType::PublicTransportEntrance,
+            transit_registry::stations::ExitAttachment::PtEntrance,
+        ))
+    } else if let Some(ent) = entrance_val
+        && !super::super::tags::is_osm_no(ent)
+    {
+        Some((
+            transit_registry::osm_tags::EntranceType::from_osm(ent),
+            transit_registry::stations::ExitAttachment::StationBuilding,
+        ))
+    } else {
+        None
+    };
 
     if !is_station && !is_stop && exit_kind.is_none() {
         return;
@@ -147,29 +202,84 @@ pub(super) fn process_way(
 
     let mut railway: Option<&str> = None;
     let mut highway: Option<&str> = None;
-    let mut name: Option<String> = None;
-    let mut track_ref: Option<String> = None;
+    let mut name: Option<&str> = None;
+    let mut track_ref: Option<&str> = None;
     let mut area_tag: Option<&str> = None;
-    let mut level: Option<String> = None;
+    let mut level: Option<&str> = None;
     let mut layer: Option<i8> = None;
-    let mut wheelchair: Option<Wheelchair> = None;
+    let mut wheelchair: Option<&str> = None;
     let mut service_tag: Option<&str> = None;
+    let mut access_tag: Option<&str> = None;
+    let mut building_tag: Option<&str> = None;
+    let mut tunnel_tag: Option<&str> = None;
+    let mut bridge_tag: Option<&str> = None;
+    let mut indoor_tag: Option<&str> = None;
+    let mut has_bus_access = false;
+    let mut is_platform = false;
+    let mut is_platform_edge = false;
+    let mut is_pt_station = false;
+    let mut is_power = false;
 
     for &(key, value) in tags {
         let trimmed = value.trim();
         match key {
-            "railway" => railway = Some(trimmed),
-            "highway" => highway = Some(trimmed),
-            "name" if !trimmed.is_empty() => name = Some(trimmed.to_string()),
-            "railway:track_ref" if !trimmed.is_empty() => track_ref = Some(trimmed.to_string()),
+            "railway" => {
+                railway = Some(trimmed);
+                match value {
+                    "platform_edge" => is_platform_edge = true,
+                    "platform" => is_platform = true,
+                    "station" | "halt" => is_pt_station = true,
+                    _ => {}
+                }
+            }
+            "highway" => {
+                highway = Some(trimmed);
+                if value == "platform" {
+                    is_platform = true;
+                }
+            }
+            "public_transport" => {
+                if value == "platform" {
+                    is_platform = true;
+                } else if value == "station" {
+                    is_pt_station = true;
+                }
+            }
+            "building" => building_tag = Some(value),
+            "amenity" if matches!(value, "bus_station" | "ferry_terminal") => is_pt_station = true,
+            "aerialway" if value == "station" => is_pt_station = true,
+            "power" => is_power = true,
+            "tunnel" => tunnel_tag = Some(value),
+            "bridge" => bridge_tag = Some(value),
+            "indoor" => indoor_tag = Some(value),
+            "service" => service_tag = Some(trimmed),
+            "access" => access_tag = Some(trimmed),
+            "bus" | "psv" | "bus:forward" | "bus:backward" | "psv:forward" | "psv:backward"
+                if super::super::tags::is_osm_yes(value) =>
+            {
+                has_bus_access = true;
+            }
+            "lanes:bus" | "lanes:psv" | "lanes:bus:forward" | "lanes:bus:backward"
+            | "lanes:psv:forward" | "lanes:psv:backward"
+                if !super::super::tags::is_osm_no(value) && !trimmed.is_empty() && trimmed != "0" =>
+            {
+                has_bus_access = true;
+            }
+            "bus:lanes" | "bus:lanes:forward" | "bus:lanes:backward" | "psv:lanes"
+            | "psv:lanes:forward" | "psv:lanes:backward"
+                if value.contains("designated") || value.contains("yes") =>
+            {
+                has_bus_access = true;
+            }
+            "name" if !trimmed.is_empty() => name = Some(trimmed),
+            "railway:track_ref" if !trimmed.is_empty() => track_ref = Some(trimmed),
             "local_ref" if track_ref.is_none() && !trimmed.is_empty() => {
-                track_ref = Some(trimmed.to_string());
+                track_ref = Some(trimmed);
             }
             "area" => area_tag = Some(trimmed),
-            "level" if !trimmed.is_empty() => level = Some(trimmed.to_string()),
+            "level" if !trimmed.is_empty() => level = Some(trimmed),
             "layer" => layer = parse_osm_layer(trimmed),
-            "wheelchair" if !trimmed.is_empty() => wheelchair = Some(Wheelchair::from_osm(trimmed)),
-            "service" => service_tag = Some(trimmed),
+            "wheelchair" if !trimmed.is_empty() => wheelchair = Some(trimmed),
             _ => {}
         }
     }
@@ -183,13 +293,53 @@ pub(super) fn process_way(
     });
 
     let keep_bus_way = highway.is_some_and(|highway_value| {
-        let bus_access = has_bus_or_psv_access(tags.iter().copied());
-        config.osm_highway_matches_bus(highway_value, bus_access)
-            && !is_excluded_service_road(highway_value, bus_access, tags.iter().copied())
+        let excluded_service = highway_value == "service"
+            && !has_bus_access
+            && (matches!(
+                service_tag,
+                Some("parking_aisle" | "driveway" | "emergency_access" | "drive-through")
+            ) || matches!(access_tag, Some("private" | "no")));
+        config.osm_highway_matches_bus(highway_value, has_bus_access) && !excluded_service
     });
-    let is_platform = is_platform_tags(tags.iter().copied());
-    let building_type = classify_building(tags.iter().copied());
-    let passage_type = classify_passage(tags.iter().copied());
+    let is_platform = is_platform && !is_platform_edge;
+    let building_type = if is_power {
+        None
+    } else if let Some(b) = building_tag {
+        if b == "train_station" || (b != "no" && is_pt_station) {
+            Some(b)
+        } else {
+            None
+        }
+    } else if is_pt_station {
+        Some("station")
+    } else {
+        None
+    };
+    let passage_type = if railway == Some("concourse") || indoor_tag == Some("concourse") {
+        Some(transit_registry::stations::PassageType::Concourse)
+    } else if matches!(indoor_tag, Some("corridor" | "area")) {
+        Some(transit_registry::stations::PassageType::IndoorCorridor)
+    } else if let Some(hw) = highway {
+        if matches!(hw, "footway" | "pedestrian" | "corridor" | "path") {
+            if tunnel_tag.is_some_and(|t| !super::super::tags::is_osm_no(t))
+                || layer.is_some_and(|l| l < 0)
+            {
+                Some(transit_registry::stations::PassageType::UndergroundPassage)
+            } else if bridge_tag.is_some_and(|b| !super::super::tags::is_osm_no(b)) {
+                Some(transit_registry::stations::PassageType::Overpass)
+            } else {
+                None
+            }
+        } else if hw == "steps"
+            && (level.is_some() || tunnel_tag.is_some_and(|t| !super::super::tags::is_osm_no(t)))
+        {
+            Some(transit_registry::stations::PassageType::Stairs)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     if rail_mode_main.is_none()
         && rail_mode_capture.is_none()
@@ -200,6 +350,12 @@ pub(super) fn process_way(
     {
         return;
     }
+
+    let name = name.map(str::to_string);
+    let track_ref = track_ref.map(str::to_string);
+    let level = level.map(str::to_string);
+    let wheelchair = wheelchair.map(Wheelchair::from_osm);
+    let building_type = building_type.map(str::to_string);
 
     let node_ids: Vec<i64> = way.refs().collect();
     if node_ids.len() < 2 {
