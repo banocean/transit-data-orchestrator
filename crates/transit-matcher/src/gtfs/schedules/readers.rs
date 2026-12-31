@@ -435,15 +435,33 @@ pub(super) fn read_schedule_stop_times(
 
     let mut frequency_templates: FastHashMap<Box<[u8]>, Vec<TemplateStopTime>> =
         FastHashMap::default();
+    let mut last_trip_bytes: Vec<u8> = Vec::new();
+    let mut last_trip_meta: Option<&ScheduleTripMeta> = None;
     let mut record = ByteRecord::new();
 
     while reader.read_byte_record(&mut record).map_err(|error| {
         MatcherError::gtfs(&profile.id, zip_path, "stop_times.txt", error.to_string())
     })? {
         let trip_bytes = field_bytes(&record, trip_id_column);
-        let Some(trip_meta) = trips_map.get(trip_bytes) else {
-            stats.unmatched_trip_rows += 1;
-            continue;
+        let trip_meta = if !last_trip_bytes.is_empty() && trip_bytes == last_trip_bytes.as_slice() {
+            match last_trip_meta {
+                Some(meta) => meta,
+                None => {
+                    stats.unmatched_trip_rows += 1;
+                    continue;
+                }
+            }
+        } else {
+            last_trip_bytes.clear();
+            last_trip_bytes.extend_from_slice(trip_bytes);
+            last_trip_meta = trips_map.get(trip_bytes);
+            match last_trip_meta {
+                Some(meta) => meta,
+                None => {
+                    stats.unmatched_trip_rows += 1;
+                    continue;
+                }
+            }
         };
         let pickup_disabled = field_bytes(&record, pickup_type_column) == b"1";
         if pickup_disabled && !trip_meta.has_frequencies {
