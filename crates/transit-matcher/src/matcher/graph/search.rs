@@ -83,8 +83,19 @@ impl EdgeStateTable {
             }
         } else {
             match self {
-                Self::Sparse(map) => map.clear(),
-                Self::Dense { .. } => *self = Self::Sparse(FastHashMap::default()),
+                Self::Sparse(map) => {
+                    if map.capacity() > 8192 {
+                        *map = FastHashMap::with_capacity_and_hasher(512, Default::default());
+                    } else {
+                        map.clear();
+                    }
+                }
+                Self::Dense { .. } => {
+                    *self = Self::Sparse(FastHashMap::with_capacity_and_hasher(
+                        512,
+                        Default::default(),
+                    ));
+                }
             }
         }
     }
@@ -127,7 +138,8 @@ impl EdgeStateTable {
         }
     }
 
-    fn set(&mut self, edge_index: u32, cost: f32, previous_edge: u32) {
+    #[inline]
+    fn relax(&mut self, edge_index: u32, cost: f32, previous_edge: u32) -> bool {
         match self {
             Self::Dense {
                 generation,
@@ -136,12 +148,30 @@ impl EdgeStateTable {
                 parent,
             } => {
                 let slot = edge_index as usize;
+                if seen[slot] == *generation && cost >= distance[slot] {
+                    return false;
+                }
                 seen[slot] = *generation;
                 distance[slot] = cost;
                 parent[slot] = previous_edge;
+                true
             }
             Self::Sparse(map) => {
-                map.insert(edge_index, (cost, previous_edge));
+                use std::collections::hash_map::Entry;
+                match map.entry(edge_index) {
+                    Entry::Occupied(mut entry) => {
+                        if cost < entry.get().0 {
+                            *entry.get_mut() = (cost, previous_edge);
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Entry::Vacant(entry) => {
+                        entry.insert((cost, previous_edge));
+                        true
+                    }
+                }
             }
         }
     }
@@ -208,20 +238,116 @@ impl SearchWorkspace {
         rule: &ModeSnapRule,
         routing: &RoutingConfig,
     ) -> &[(f32, u32)] {
+        self.multi_target_dijkstra_impl(
+            graph,
+            source_node,
+            incoming_edge,
+            targets,
+            max_budget_m,
+            rule,
+            routing,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn multi_target_dijkstra_impl(
+        &mut self,
+        graph: &TrackGraph,
+        source_node: u32,
+        incoming_edge: Option<u32>,
+        targets: &[u32],
+        max_budget_m: f32,
+        rule: &ModeSnapRule,
+        routing: &RoutingConfig,
+        record_parents: bool,
+    ) -> &[(f32, u32)] {
         self.target_best.clear();
         self.target_best
             .resize(targets.len(), (f32::INFINITY, NO_EDGE));
 
         let mut remaining_targets = 0usize;
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
         for (index, &target) in targets.iter().enumerate() {
             if target == source_node {
                 self.target_best[index] = (0.0, incoming_edge.unwrap_or(NO_EDGE));
             } else {
                 remaining_targets += 1;
+                let p = graph.coords_xy[target as usize];
+                min_x = min_x.min(p[0]);
+                max_x = max_x.max(p[0]);
+                min_y = min_y.min(p[1]);
+                max_y = max_y.max(p[1]);
             }
         }
         if remaining_targets == 0 || graph.edges.is_empty() {
             return &self.target_best;
+        }
+
+        let source_lat = graph.coords_wgs84[source_node as usize][1];
+        let min_scale = (1.0 / graph.projection.search_radius_factor(source_lat)).min(1.0) * 0.98;
+        let min_scale_sq = min_scale * min_scale;
+        let allow_fast_forward = !record_parents && rule.forbid_uturns;
+
+        #[inline]
+        fn aabb_pruned(
+            p: [f64; 2],
+            min_x: f64,
+            max_x: f64,
+            min_y: f64,
+            max_y: f64,
+            min_scale_sq: f64,
+            remaining_budget: f32,
+        ) -> bool {
+            let dx = (min_x - p[0]).max(0.0).max(p[0] - max_x);
+            let dy = (min_y - p[1]).max(0.0).max(p[1] - max_y);
+            if dx == 0.0 && dy == 0.0 {
+                return false;
+            }
+            let rem = remaining_budget as f64;
+            (dx * dx + dy * dy) * min_scale_sq > rem * rem
+        }
+
+        #[inline]
+        #[allow(clippy::too_many_arguments)]
+        fn fast_forward_passthrough(
+            graph: &TrackGraph,
+            mut edge_idx: usize,
+            mut cost: f32,
+            targets: &[u32],
+            max_budget_m: f32,
+            rule: &ModeSnapRule,
+            routing: &RoutingConfig,
+        ) -> Option<(usize, f32)> {
+            let mut hops = 0u32;
+            loop {
+                let edge = graph.edges[edge_idx];
+                let node = edge.to;
+                if !graph.is_passthrough[node as usize] || targets.contains(&node) || hops >= 64 {
+                    return Some((edge_idx, cost));
+                }
+                let mut chosen: Option<(usize, f32)> = None;
+                for next_idx in graph.outgoing_range(node) {
+                    let next_edge = graph.edges[next_idx];
+                    if next_edge.to == edge.from {
+                        continue;
+                    }
+                    let penalty =
+                        SearchWorkspace::turn_penalty(edge, next_edge, graph.mode, rule, routing)?;
+                    chosen = Some((next_idx, cost + next_edge.cost_m + penalty));
+                    break;
+                }
+                let (next_idx, next_cost) = chosen?;
+                if next_cost > max_budget_m {
+                    return None;
+                }
+                edge_idx = next_idx;
+                cost = next_cost;
+                hops += 1;
+            }
         }
 
         self.state.prepare(graph.edges.len());
@@ -243,11 +369,41 @@ impl SearchWorkspace {
                 0.0
             };
             let cost = edge.cost_m + penalty;
-            if cost <= max_budget_m {
-                self.state.set(edge_index as u32, cost, NO_EDGE);
-                self.heap.push(HeapEntry {
+            if cost > max_budget_m {
+                continue;
+            }
+            let (final_idx, final_cost) = if allow_fast_forward {
+                let Some(res) = fast_forward_passthrough(
+                    graph,
+                    edge_index,
                     cost,
-                    edge_index: edge_index as u32,
+                    targets,
+                    max_budget_m,
+                    rule,
+                    routing,
+                ) else {
+                    continue;
+                };
+                res
+            } else {
+                (edge_index, cost)
+            };
+            let dest_node = graph.edges[final_idx].to;
+            if aabb_pruned(
+                graph.coords_xy[dest_node as usize],
+                min_x,
+                max_x,
+                min_y,
+                max_y,
+                min_scale_sq,
+                max_budget_m - final_cost,
+            ) {
+                continue;
+            }
+            if self.state.relax(final_idx as u32, final_cost, NO_EDGE) {
+                self.heap.push(HeapEntry {
+                    cost: final_cost,
+                    edge_index: final_idx as u32,
                 });
             }
         }
@@ -279,13 +435,41 @@ impl SearchWorkspace {
                     continue;
                 };
                 let next_cost = cost + next_edge.cost_m + penalty;
-                if next_cost <= max_budget_m
-                    && next_cost < self.state.get_distance(next_index as u32)
-                {
-                    self.state.set(next_index as u32, next_cost, edge_index);
+                if next_cost > max_budget_m {
+                    continue;
+                }
+                let (final_idx, final_cost) = if allow_fast_forward {
+                    let Some(res) = fast_forward_passthrough(
+                        graph,
+                        next_index,
+                        next_cost,
+                        targets,
+                        max_budget_m,
+                        rule,
+                        routing,
+                    ) else {
+                        continue;
+                    };
+                    res
+                } else {
+                    (next_index, next_cost)
+                };
+                let dest_node = graph.edges[final_idx].to;
+                if aabb_pruned(
+                    graph.coords_xy[dest_node as usize],
+                    min_x,
+                    max_x,
+                    min_y,
+                    max_y,
+                    min_scale_sq,
+                    max_budget_m - final_cost,
+                ) {
+                    continue;
+                }
+                if self.state.relax(final_idx as u32, final_cost, edge_index) {
                     self.heap.push(HeapEntry {
-                        cost: next_cost,
-                        edge_index: next_index as u32,
+                        cost: final_cost,
+                        edge_index: final_idx as u32,
                     });
                 }
             }
@@ -310,7 +494,7 @@ impl SearchWorkspace {
             return Some((vec![source_node], incoming_edge));
         }
         let target = [destination_node];
-        let results = self.multi_target_dijkstra(
+        let results = self.multi_target_dijkstra_impl(
             graph,
             source_node,
             incoming_edge,
@@ -318,6 +502,7 @@ impl SearchWorkspace {
             max_budget_m,
             rule,
             routing,
+            true,
         );
         let (distance, end_edge) = results[0];
         if !distance.is_finite() || end_edge == NO_EDGE {

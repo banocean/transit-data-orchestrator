@@ -294,6 +294,10 @@ pub fn match_shape(
     let mut previous_incoming_edges: Vec<Option<u32>> = vec![None; valid_steps[0].2.len()];
     let mut backpointers: Vec<Vec<usize>> = Vec::new();
     let mut target_nodes_buffer: Vec<u32> = Vec::with_capacity(routing.candidate_limit);
+    let mut active_target_indices: Vec<usize> = Vec::with_capacity(routing.candidate_limit);
+    let mut active_node_dists: Vec<f64> = Vec::with_capacity(routing.candidate_limit);
+    let mut curr_emissions: Vec<f64> = Vec::with_capacity(routing.candidate_limit);
+    let mut prev_order: Vec<usize> = Vec::with_capacity(routing.candidate_limit);
 
     for step in 1..valid_steps.len() {
         let (previous_wgs84, previous_xy, ref previous_candidates) = valid_steps[step - 1];
@@ -303,28 +307,63 @@ pub fn match_shape(
         let step_dy = current_xy[1] - previous_xy[1];
         let step_length_xy = (step_dx * step_dx + step_dy * step_dy).sqrt();
 
-        target_nodes_buffer.clear();
-        target_nodes_buffer.extend(current_candidates.iter().map(|candidate| candidate.node));
+        curr_emissions.clear();
+        curr_emissions.extend(current_candidates.iter().map(|&c| emission_nll(c)));
 
         let mut current_costs = vec![f64::INFINITY; current_candidates.len()];
         let mut current_backpointers = vec![0usize; current_candidates.len()];
         let mut current_incoming_edges: Vec<Option<u32>> = vec![None; current_candidates.len()];
 
-        for (prev_index, &previous_candidate) in previous_candidates.iter().enumerate() {
+        prev_order.clear();
+        prev_order.extend(
+            (0..previous_candidates.len()).filter(|&i| previous_costs[i].is_finite()),
+        );
+        prev_order.sort_unstable_by(|&a, &b| previous_costs[a].total_cmp(&previous_costs[b]));
+
+        for &prev_index in &prev_order {
+            let previous_candidate = previous_candidates[prev_index];
             let base_cost = previous_costs[prev_index];
-            if !base_cost.is_finite() {
-                continue;
-            }
             let previous_node_wgs84 = graph.coords_wgs84[previous_candidate.node as usize];
             let previous_node_xy = graph.coords_xy[previous_candidate.node as usize];
 
-            let max_node_distance = target_nodes_buffer
-                .iter()
-                .map(|&target_node| {
-                    distance_meters(previous_node_wgs84, graph.coords_wgs84[target_node as usize])
-                })
-                .fold(straight, f64::max);
-            let budget = search_budget_m(max_node_distance, routing);
+            target_nodes_buffer.clear();
+            active_target_indices.clear();
+            active_node_dists.clear();
+
+            let mut max_node_distance = straight;
+            let mut all_active_have_bound = true;
+            let mut max_useful_route_dist = 0.0_f64;
+
+            for (curr_index, candidate) in current_candidates.iter().enumerate() {
+                let min_possible = base_cost + curr_emissions[curr_index];
+                if min_possible >= current_costs[curr_index] {
+                    continue;
+                }
+                let node_dist = distance_meters(
+                    previous_node_wgs84,
+                    graph.coords_wgs84[candidate.node as usize],
+                );
+                max_node_distance = max_node_distance.max(node_dist);
+                if current_costs[curr_index].is_finite() {
+                    let slack = current_costs[curr_index] - min_possible;
+                    let useful = node_dist + slack * beta + 1e-3;
+                    max_useful_route_dist = max_useful_route_dist.max(useful);
+                } else {
+                    all_active_have_bound = false;
+                }
+                target_nodes_buffer.push(candidate.node);
+                active_target_indices.push(curr_index);
+                active_node_dists.push(node_dist);
+            }
+
+            if target_nodes_buffer.is_empty() {
+                continue;
+            }
+
+            let mut budget = search_budget_m(max_node_distance, routing);
+            if all_active_have_bound {
+                budget = budget.min(max_useful_route_dist as f32);
+            }
 
             let distances = workspace.multi_target_dijkstra(
                 graph,
@@ -335,12 +374,13 @@ pub fn match_shape(
                 rule,
                 routing,
             );
-            for (curr_index, &(route_distance, end_edge)) in distances.iter().enumerate() {
+            for (local_idx, &(route_distance, end_edge)) in distances.iter().enumerate() {
                 if !route_distance.is_finite() {
                     continue;
                 }
+                let curr_index = active_target_indices[local_idx];
                 let target_node = current_candidates[curr_index].node as usize;
-                let node_distance = distance_meters(previous_node_wgs84, graph.coords_wgs84[target_node]);
+                let node_distance = active_node_dists[local_idx];
                 let mut backward_penalty = 0.0;
                 if step_length_xy > 10.0 && node_distance > 15.0 {
                     let target_xy = graph.coords_xy[target_node];
@@ -356,7 +396,7 @@ pub fn match_shape(
                 }
                 let transition_nll =
                     ((route_distance as f64) - node_distance).abs() / beta + backward_penalty;
-                let total = base_cost + transition_nll + emission_nll(current_candidates[curr_index]);
+                let total = base_cost + transition_nll + curr_emissions[curr_index];
                 if total < current_costs[curr_index] {
                     current_costs[curr_index] = total;
                     current_backpointers[curr_index] = prev_index;
