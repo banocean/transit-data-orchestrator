@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 csv = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 osmpbf = "0.3"
 rayon = "1.12"
 rstar = "0.12"

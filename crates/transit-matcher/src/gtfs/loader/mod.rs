@@ -95,22 +95,40 @@ pub fn load_gtfs(
     let mut parsed_trips =
         read_trips_and_patterns(&mut archive, profile, zip_path, &route_id_to_index)?;
 
-    read_stop_times(
-        &mut archive,
-        profile,
-        zip_path,
-        &stop_id_to_index,
-        &mut parsed_trips,
-        &mut stats,
-    )?;
-
-    let shapes = read_shapes(
-        &mut archive,
-        profile,
-        zip_path,
-        &parsed_trips.needed_shapes,
-        &mut stats,
-    )?;
+    let needed_shapes = std::mem::take(&mut parsed_trips.needed_shapes);
+    let (stop_times_res, shapes_res) = rayon::join(
+        || {
+            let mut st_stats = GtfsLoadStats::default();
+            read_stop_times(
+                &mut archive,
+                profile,
+                zip_path,
+                &stop_id_to_index,
+                &mut parsed_trips,
+                &mut st_stats,
+            )?;
+            Ok::<_, MatcherError>(st_stats.malformed_stop_time_rows)
+        },
+        || {
+            let mut sh_stats = GtfsLoadStats::default();
+            let file2 = File::open(zip_path).map_err(|error| MatcherError::io(zip_path, error))?;
+            let mut archive2 = ZipArchive::new(BufReader::new(file2)).map_err(|error| {
+                MatcherError::gtfs(&profile.id, zip_path, "<zip>", error.to_string())
+            })?;
+            let shapes = read_shapes(
+                &mut archive2,
+                profile,
+                zip_path,
+                &needed_shapes,
+                &mut sh_stats,
+            )?;
+            Ok::<_, MatcherError>((shapes, sh_stats.malformed_shape_rows))
+        },
+    );
+    parsed_trips.needed_shapes = needed_shapes;
+    stats.malformed_stop_time_rows += stop_times_res?;
+    let (shapes, malformed_shapes) = shapes_res?;
+    stats.malformed_shape_rows += malformed_shapes;
 
     let materialized_stops = materialize_stops(
         &parsed_trips.pattern_accumulators,

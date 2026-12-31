@@ -97,7 +97,7 @@ pub(crate) fn open_csv_reader<'a>(
     let reader = csv::ReaderBuilder::new()
         .flexible(true)
         .trim(csv::Trim::All)
-        .from_reader(BufReader::new(BomStrippingReader::new(entry)));
+        .from_reader(BufReader::with_capacity(256 * 1024, BomStrippingReader::new(entry)));
     Ok(reader)
 }
 

@@ -308,14 +308,28 @@ pub(super) fn read_stop_times(
     let mut seen_flushed = vec![false; parsed_trips.trip_to_pattern.len()];
     let mut current_trip: Option<u32> = None;
     let mut current_buffer: Vec<(u32, u32)> = Vec::new();
+    let mut last_trip_bytes: Vec<u8> = Vec::new();
+    let mut last_trip_lookup: Option<u32> = None;
     let mut record = ByteRecord::new();
 
     while reader.read_byte_record(&mut record).map_err(|error| {
         MatcherError::gtfs(&profile.id, zip_path, "stop_times.txt", error.to_string())
     })? {
         let trip_bytes = field_bytes(&record, trip_id_column);
-        let Some(&trip_index) = parsed_trips.trip_id_to_index.get(trip_bytes) else {
-            continue;
+        let trip_index = if !last_trip_bytes.is_empty() && trip_bytes == last_trip_bytes.as_slice()
+        {
+            match last_trip_lookup {
+                Some(idx) => idx,
+                None => continue,
+            }
+        } else {
+            last_trip_bytes.clear();
+            last_trip_bytes.extend_from_slice(trip_bytes);
+            last_trip_lookup = parsed_trips.trip_id_to_index.get(trip_bytes).copied();
+            match last_trip_lookup {
+                Some(idx) => idx,
+                None => continue,
+            }
         };
         let stop_bytes = field_bytes(&record, stop_id_column);
         let Some(&stop_index) = stop_id_to_index.get(stop_bytes) else {
@@ -389,14 +403,28 @@ pub(super) fn read_shapes(
     let lng_column = columns.get("shape_pt_lon").copied();
     let sequence_column = columns.get("shape_pt_sequence").copied();
 
+    let mut last_shape_bytes: Vec<u8> = Vec::new();
+    let mut last_shape_lookup: Option<u32> = None;
     let mut record = ByteRecord::new();
     while reader.read_byte_record(&mut record).map_err(|error| {
         MatcherError::gtfs(&profile.id, zip_path, "shapes.txt", error.to_string())
     })? {
         let shape_bytes = field_bytes(&record, shape_id_column);
-        let Some(&shape_index) = needed_shapes.get(shape_bytes) else {
-            continue;
-        };
+        let shape_index =
+            if !last_shape_bytes.is_empty() && shape_bytes == last_shape_bytes.as_slice() {
+                match last_shape_lookup {
+                    Some(idx) => idx,
+                    None => continue,
+                }
+            } else {
+                last_shape_bytes.clear();
+                last_shape_bytes.extend_from_slice(shape_bytes);
+                last_shape_lookup = needed_shapes.get(shape_bytes).copied();
+                match last_shape_lookup {
+                    Some(idx) => idx,
+                    None => continue,
+                }
+            };
         let lat = parse_f64_bytes(field_bytes(&record, lat_column));
         let lng = parse_f64_bytes(field_bytes(&record, lng_column));
         let (Some(lat), Some(lng)) = (lat, lng) else {
