@@ -79,6 +79,7 @@ pub struct TrackGraph {
     pub coords_xy: Vec<[f64; 2]>,
     pub adj_offsets: Vec<u32>,
     pub edges: Vec<GraphEdge>,
+    pub is_passthrough: Vec<bool>,
     pub way_names: Vec<Option<String>>,
     pub way_osm_ids: Vec<i64>,
     pub edge_rtree: RTree<EdgeRTreeItem>,
@@ -94,15 +95,20 @@ impl TrackGraph {
         let rule = config.modes.get(mode);
         let reverse_factor = config.routing.preferred_dir_reverse_factor as f32;
 
-        let mut osm_to_dense: FastHashMap<i64, u32> = FastHashMap::default();
-        let mut osm_node_ids: Vec<i64> = Vec::new();
-        let mut coords_wgs84: Vec<[f64; 2]> = Vec::new();
-        let mut coords_xy: Vec<[f64; 2]> = Vec::new();
+        let est_way_nodes: usize = ways.iter().map(|w| w.node_ids.len()).sum();
+        let est_unique_nodes = est_way_nodes.min(est_way_nodes * 3 / 4 + 64);
+        let est_segments = est_way_nodes.saturating_sub(ways.len());
+
+        let mut osm_to_dense: FastHashMap<i64, u32> =
+            FastHashMap::with_capacity_and_hasher(est_unique_nodes, Default::default());
+        let mut osm_node_ids: Vec<i64> = Vec::with_capacity(est_unique_nodes);
+        let mut coords_wgs84: Vec<[f64; 2]> = Vec::with_capacity(est_unique_nodes);
+        let mut coords_xy: Vec<[f64; 2]> = Vec::with_capacity(est_unique_nodes);
 
         let mut way_names: Vec<Option<String>> = Vec::with_capacity(ways.len());
         let mut way_osm_ids: Vec<i64> = Vec::with_capacity(ways.len());
-        let mut raw_edges: Vec<GraphEdge> = Vec::new();
-        let mut rtree_items: Vec<EdgeRTreeItem> = Vec::new();
+        let mut raw_edges: Vec<GraphEdge> = Vec::with_capacity(est_segments * 2);
+        let mut rtree_items: Vec<EdgeRTreeItem> = Vec::with_capacity(est_segments);
 
         let intern_node = |osm_id: i64,
                            wgs84: [f64; 2],
@@ -224,9 +230,48 @@ impl TrackGraph {
 
         let node_count = osm_node_ids.len();
         let mut counts = vec![0u32; node_count];
+        let mut in_counts = vec![0u32; node_count];
+        #[derive(Clone, Copy, Default)]
+        struct NeighborTrack {
+            count: u8,
+            n0: u32,
+            n1: u32,
+        }
+        impl NeighborTrack {
+            #[inline]
+            fn add(&mut self, neighbor: u32) {
+                match self.count {
+                    0 => {
+                        self.n0 = neighbor;
+                        self.count = 1;
+                    }
+                    1 => {
+                        if self.n0 != neighbor {
+                            self.n1 = neighbor;
+                            self.count = 2;
+                        }
+                    }
+                    2 if self.n0 != neighbor && self.n1 != neighbor => {
+                        self.count = 3;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut neighbor_tracks = vec![NeighborTrack::default(); node_count];
         for edge in &raw_edges {
             counts[edge.from as usize] += 1;
+            in_counts[edge.to as usize] += 1;
+            neighbor_tracks[edge.from as usize].add(edge.to);
+            neighbor_tracks[edge.to as usize].add(edge.from);
         }
+        let is_passthrough: Vec<bool> = (0..node_count)
+            .map(|i| {
+                neighbor_tracks[i].count == 2
+                    && ((counts[i] == 2 && in_counts[i] == 2)
+                        || (counts[i] == 1 && in_counts[i] == 1))
+            })
+            .collect();
         let mut adj_offsets = Vec::with_capacity(node_count + 1);
         let mut offset = 0u32;
         adj_offsets.push(0);
@@ -263,6 +308,7 @@ impl TrackGraph {
             coords_xy,
             adj_offsets,
             edges,
+            is_passthrough,
             way_names,
             way_osm_ids,
             edge_rtree,

@@ -398,16 +398,30 @@ pub fn match_region_routes(
     let (unique_jobs, pattern_job_indices) = deduplicate_shape_jobs(feeds, graphs);
     summary.unique_shapes_matched = unique_jobs.len();
 
-    let matched_jobs: Vec<MatchedShape> = unique_jobs
+    let mut job_order: Vec<usize> = (0..unique_jobs.len()).collect();
+    job_order.sort_unstable_by(|&a, &b| {
+        unique_jobs[b]
+            .points
+            .len()
+            .cmp(&unique_jobs[a].points.len())
+            .then_with(|| a.cmp(&b))
+    });
+
+    let matched_unordered: Vec<(usize, MatchedShape)> = job_order
         .par_iter()
-        .map_init(SearchWorkspace::new, |workspace, job| {
+        .map_init(SearchWorkspace::new, |workspace, &job_idx| {
+            let job = &unique_jobs[job_idx];
             let Some(graph) = graph_for_mode(graphs, job.mode) else {
-                return MatchedShape::default();
+                return (job_idx, MatchedShape::default());
             };
             let config = &feeds[job.feed_index].1.config;
-            match_shape(graph, job.mode, job.points, config, workspace)
+            (job_idx, match_shape(graph, job.mode, job.points, config, workspace))
         })
         .collect();
+    let mut matched_jobs: Vec<MatchedShape> = vec![MatchedShape::default(); unique_jobs.len()];
+    for (job_idx, matched) in matched_unordered {
+        matched_jobs[job_idx] = matched;
+    }
 
     let graph_junctions = detect_graph_junctions(graphs, &unique_jobs, &matched_jobs);
     let mut segment_way_names_cache: FastHashMap<SegmentId, Vec<String>> = FastHashMap::default();
