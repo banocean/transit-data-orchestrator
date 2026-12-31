@@ -9,15 +9,19 @@ use crate::config::OsmOverrides;
 
 #[inline]
 pub fn is_osm_yes(val: &str) -> bool {
-    matches!(
-        val.trim().to_ascii_lowercase().as_str(),
-        "yes" | "designated" | "true" | "1" | "official" | "permissive"
-    )
+    let v = val.trim();
+    v.eq_ignore_ascii_case("yes")
+        || v.eq_ignore_ascii_case("designated")
+        || v.eq_ignore_ascii_case("true")
+        || v == "1"
+        || v.eq_ignore_ascii_case("official")
+        || v.eq_ignore_ascii_case("permissive")
 }
 
 #[inline]
 pub fn is_osm_no(val: &str) -> bool {
-    matches!(val.trim().to_ascii_lowercase().as_str(), "no" | "false" | "0")
+    let v = val.trim();
+    v.eq_ignore_ascii_case("no") || v.eq_ignore_ascii_case("false") || v == "0"
 }
 
 /// Unified OSM platform/stop mode classifier used identically for nodes, ways, AND multipolygon relations.
